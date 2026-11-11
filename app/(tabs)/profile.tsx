@@ -44,6 +44,7 @@ import { AcknowledgementsModal } from '@/components/profile/AcknowledgementsModa
 import { DISCLAIMER } from '@/constants/legal/disclaimer';
 import * as WebBrowser from 'expo-web-browser';
 import { env } from '@/config/env';
+import { DEV_TOOLS_ENABLED } from '@/config/devTools';
 
 // Terms and Privacy live on the website (UAT or production, matching the
 // API); opened in the in-app browser.
@@ -640,6 +641,22 @@ export default function ProfileScreen() {
             />
           </View>
         </View>
+
+        {/* DEVELOPER OPTIONS — dev and internal test builds only */}
+        {DEV_TOOLS_ENABLED && (
+          <View style={styles.sectionContainer}>
+            <Text style={styles.sectionHeaderTitle}>Developer</Text>
+            <View style={styles.menuContainer}>
+              <MenuItem
+                icon="code-slash-outline"
+                label="Developer Options"
+                subtitle="Animation Lab and internal tools"
+                onPress={() => router.push('/dev')}
+                isLast
+              />
+            </View>
+          </View>
+        )}
 
         {/* LOG OUT CARD */}
         <View style={styles.menuContainer}>
