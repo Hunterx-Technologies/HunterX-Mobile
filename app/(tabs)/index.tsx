@@ -32,6 +32,7 @@ import { ExactMedalIcon } from '@/components/common/ExactMedalIcon';
 import { MissionResultsScreen } from '@/components/features/missions/MissionResultsScreen';
 import { QuestListCard } from '@/components/features/missions/QuestListCard';
 import { PaidTaskPurchaseModal } from '@/components/features/missions/PaidTaskPurchaseModal';
+import { buyQuest, QuestPurchaseError } from '@/services/iap/questPurchases';
 import { LootDropModal } from '@/components/features/loot/LootDropModal';
 import { QuestActionModal } from '@/components/features/missions/QuestActionModal';
 import { ProofSubmitModal } from '@/components/features/missions/ProofSubmitModal';
@@ -171,6 +172,9 @@ export default function MissionsHomeScreen() {
   const [proofQuest, setProofQuest] = useState<QuestItem | null>(null);
   const [selectedBuyQuest, setSelectedBuyQuest] = useState<QuestItem | null>(null);
   const [buyModalVisible, setBuyModalVisible] = useState(false);
+  const [isPurchasing, setIsPurchasing] = useState(false);
+  const purchasingRef = useRef(false);
+  const loadTasksRef = useRef<(() => Promise<unknown>) | null>(null);
   const [actionModalVisible, setActionModalVisible] = useState(false);
   const [dayCompleteModalVisible, setDayCompleteModalVisible] = useState(false);
   const [routineModalVisible, setRoutineModalVisible] = useState(false);
@@ -231,6 +235,7 @@ export default function MissionsHomeScreen() {
   const unreadNotifications = useNotificationStore((s) => s.unreadCount);
   const refreshUnreadNotifications = useNotificationStore((s) => s.refreshUnreadCount);
 
+  loadTasksRef.current = loadTasks;
   // Show the saved copy of today's quests straight away (cold start,
   // offline); the server's answer replaces it as soon as it arrives.
   useEffect(() => {
@@ -571,10 +576,39 @@ export default function MissionsHomeScreen() {
     setBuyModalVisible(true);
   }, []);
 
-  const handleConfirmPurchase = useCallback((quest: QuestItem) => {
-    setBuyModalVisible(false);
-    showHomeErrorToast('Payment Coming Soon', `Checkout for "${quest.title}" (₹${quest.price ?? 499}) will be available in the upcoming release.`);
-  }, []);
+  const handleConfirmPurchase = useCallback(async (quest: QuestItem) => {
+    if (purchasingRef.current) return;
+    purchasingRef.current = true;
+    setIsPurchasing(true);
+    try {
+      const result = await buyQuest(quest.id);
+      setBuyModalVisible(false);
+      showGlobalToast(
+        `Quest unlocked${result.sandbox ? ' (test purchase)' : ''}: ${quest.title}`,
+        'success',
+      );
+      void loadTasksRef.current?.();
+    } catch (err) {
+      if (err instanceof QuestPurchaseError) {
+        if (err.code === 'cancelled') return;
+        if (err.code === 'pending' || err.code === 'verify') {
+          // Paid (or paying): the webhook may still unlock it — refresh soon.
+          setBuyModalVisible(false);
+          setTimeout(() => void loadTasksRef.current?.(), 5000);
+        }
+        showHomeErrorToast(err.code === 'pending' ? 'Payment Pending' : 'Purchase Failed', err.message);
+      } else if (getApiErrorCode(err) === API_ERROR.ACCOUNT_PENDING_DELETION) {
+        setBuyModalVisible(false);
+        showDeletionPendingNotice();
+      } else {
+        const message = (err as any)?.response?.data?.message || (err as Error)?.message || 'Could not start checkout.';
+        showHomeErrorToast('Purchase Failed', message);
+      }
+    } finally {
+      purchasingRef.current = false;
+      setIsPurchasing(false);
+    }
+  }, [showDeletionPendingNotice]);
 
   const handleDirectSkip = useCallback((questId: string) => {
     // Paid quests can't be skipped.
@@ -1127,7 +1161,8 @@ export default function MissionsHomeScreen() {
       <PaidTaskPurchaseModal
         visible={buyModalVisible}
         quest={selectedBuyQuest}
-        onClose={() => setBuyModalVisible(false)}
+        isPurchasing={isPurchasing}
+        onClose={() => { if (!isPurchasing) setBuyModalVisible(false); }}
         onConfirmPurchase={handleConfirmPurchase}
       />
       <ProofSubmitModal

@@ -39,4 +39,10 @@ export const env = {
   // EXPO_PUBLIC_REFERRAL_LINK_HOST overrides it. app.config.ts registers the
   // same host for Universal/App Links.
   referralLinkHost: process.env.EXPO_PUBLIC_REFERRAL_LINK_HOST || websiteHost,
+  // RevenueCat public SDK keys (Project settings → API keys) for paid quests.
+  // The Test Store key is only ever used in __DEV__ builds — the SDK
+  // deliberately crashes a release build configured with it.
+  revenueCatIosKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY ?? '',
+  revenueCatAndroidKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY ?? '',
+  revenueCatTestStoreKey: process.env.EXPO_PUBLIC_REVENUECAT_TEST_STORE_KEY ?? '',
 } as const;

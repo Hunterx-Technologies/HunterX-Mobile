@@ -6,6 +6,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Pressable,
+  ActivityIndicator,
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -17,6 +18,8 @@ import type { QuestItem } from "@/utils/quests";
 export interface PaidTaskPurchaseModalProps {
   visible: boolean;
   quest: QuestItem | null;
+  /** The store sheet is open / the payment is being confirmed. */
+  isPurchasing?: boolean;
   onClose: () => void;
   onConfirmPurchase: (quest: QuestItem) => void;
 }
@@ -24,12 +27,14 @@ export interface PaidTaskPurchaseModalProps {
 export function PaidTaskPurchaseModal({
   visible,
   quest,
+  isPurchasing = false,
   onClose,
   onConfirmPurchase,
 }: PaidTaskPurchaseModalProps) {
   if (!quest) return null;
 
   const handleBuyPress = () => {
+    if (isPurchasing) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     onConfirmPurchase(quest);
   };
@@ -61,7 +66,7 @@ export function PaidTaskPurchaseModal({
               colors={["transparent", "rgba(14, 14, 17, 0.95)"]}
               style={styles.imageOverlay}
             />
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose} disabled={isPurchasing}>
               <Ionicons name="close" size={20} color="#FFFFFF" />
             </TouchableOpacity>
 
@@ -106,9 +111,10 @@ export function PaidTaskPurchaseModal({
 
             {/* CTA Button */}
             <TouchableOpacity
-              style={styles.buyBtn}
+              style={[styles.buyBtn, isPurchasing && styles.buyBtnBusy]}
               activeOpacity={0.88}
               onPress={handleBuyPress}
+              disabled={isPurchasing}
             >
               <LinearGradient
                 colors={["#FFFFFF", "#FFFFFF"]}
@@ -116,10 +122,19 @@ export function PaidTaskPurchaseModal({
                 end={{ x: 1, y: 0 }}
                 style={styles.buyGradient}
               >
-                <Ionicons name="card-outline" size={18} color="#0A0A0A" />
-                <Text style={styles.buyBtnText}>
-                  UNLOCK QUEST (₹{quest.price ?? 499})
-                </Text>
+                {isPurchasing ? (
+                  <>
+                    <ActivityIndicator size="small" color="#0A0A0A" />
+                    <Text style={styles.buyBtnText}>CONFIRMING PAYMENT…</Text>
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="card-outline" size={18} color="#0A0A0A" />
+                    <Text style={styles.buyBtnText}>
+                      UNLOCK QUEST (₹{quest.price ?? 499})
+                    </Text>
+                  </>
+                )}
               </LinearGradient>
             </TouchableOpacity>
 
@@ -306,6 +321,9 @@ const styles = StyleSheet.create({
   buyBtn: {
     borderRadius: 14,
     overflow: "hidden",
+  },
+  buyBtnBusy: {
+    opacity: 0.7,
   },
   buyGradient: {
     flexDirection: "row",
