@@ -43,15 +43,7 @@ import { LegalDocumentModal } from '@/components/profile/LegalDocumentModal';
 import { AcknowledgementsModal } from '@/components/profile/AcknowledgementsModal';
 import { DISCLAIMER } from '@/constants/legal/disclaimer';
 import * as WebBrowser from 'expo-web-browser';
-import { env } from '@/config/env';
 
-// Terms and Privacy live on the website (UAT or production, matching the
-// API); opened in the in-app browser.
-const TERMS_URL = `${env.websiteUrl}/terms`;
-const PRIVACY_URL = `${env.websiteUrl}/privacy`;
-const openLegalPage = (url: string) => {
-  WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => {}));
-};
 import { RateHunterModal } from '@/components/profile/RateHunterModal';
 import { RecentActivityModal } from '@/components/profile/RecentActivityModal';
 import { SystemSettingsModal } from '@/components/profile/SystemSettingsModal';
@@ -65,6 +57,26 @@ import { useAvatarsReady } from '@/services/api/avatar.service';
 import { invalidateLeaderboardCache } from '@/hooks/useLeaderboard';
 import { useScrollToTopOnFocus } from '@/hooks/useScrollToTopOnFocus';
 import { MountWhenOpened } from '@/components/common/MountWhenOpened';
+import { makeTutorialScroller, setTutorialScroller, useTutorialStore } from '@/store/useTutorialStore';
+import { TutorialTarget } from '@/components/features/tutorial/TutorialTarget';
+import { PRIVACY_URL, TERMS_URL, openLegalPage } from '@/utils/legalLinks';
+
+// Footer legal links are 11pt text, so each gets padding plus hitSlop to make
+// a finger-sized target; text-sized targets made taps just off the words miss.
+const FOOTER_LINK_HIT_SLOP = { top: 4, bottom: 4, left: 6, right: 6 };
+function FooterLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      hitSlop={FOOTER_LINK_HIT_SLOP}
+      style={styles.footerLink}
+      accessibilityRole="link"
+      accessibilityLabel={label}
+    >
+      <Text style={styles.footerLinkText}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
 
 // HunterX's official pages, shown under Profile → Follow us.
 const SOCIAL_LINKS = {
@@ -84,6 +96,12 @@ export default function ProfileScreen() {
 
   useScrollToTopOnFocus(scrollRef);
   useScrollToTop(scrollRef);
+
+  // Lets the app tour bring Rewards into view.
+  const [tourScroll] = useState(() =>
+    makeTutorialScroller((y) => scrollRef.current?.scrollTo({ y, animated: true }))
+  );
+  useEffect(() => setTutorialScroller('profile', tourScroll.scroller), [tourScroll]);
 
   useFocusEffect(
     useCallback(() => {
@@ -362,6 +380,11 @@ export default function ProfileScreen() {
       case 'rewards':
         router.push('/rewards');
         break;
+      case 'app_tour':
+        // The tour starts on Home; give the tab a moment to come forward.
+        router.navigate('/(tabs)');
+        setTimeout(() => useTutorialStore.getState().start(user?.id ?? null), 450);
+        break;
       case 'rate_app':
         setIsRateModalVisible(true);
         break;
@@ -450,6 +473,12 @@ export default function ProfileScreen() {
         bounces={false}
         overScrollMode="never"
         ref={scrollRef}
+        onScroll={(e) => {
+          tourScroll.metrics.y = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+        onContentSizeChange={tourScroll.onContentSizeChange}
+        onLayout={tourScroll.onLayout}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
       >
@@ -580,15 +609,22 @@ export default function ProfileScreen() {
             label="Badges"
             onPress={() => handleMenuPress('badges')}
           />
-          <MenuItem
-            icon="gift-outline"
-            label="Rewards"
-            onPress={() => handleMenuPress('rewards')}
-          />
+          <TutorialTarget id="profile-rewards">
+            <MenuItem
+              icon="gift-outline"
+              label="Rewards"
+              onPress={() => handleMenuPress('rewards')}
+            />
+          </TutorialTarget>
           <MenuItem
             icon="people-outline"
             label="Invite a friend"
             onPress={() => handleMenuPress('invite')}
+          />
+          <MenuItem
+            icon="compass-outline"
+            label="Replay app tour"
+            onPress={() => handleMenuPress('app_tour')}
           />
           <MenuItem
             icon="settings-outline"
@@ -648,25 +684,14 @@ export default function ProfileScreen() {
 
         {/* FOOTER METADATA SECTION */}
         <View style={styles.footerSection}>
-          <Text style={styles.footerHeading}>Made with ❤️ in India</Text>
-          <Text style={styles.footerSubheading}>To make the world a healthier place.</Text>
-
           <View style={styles.footerLinksRow}>
-            <TouchableOpacity onPress={() => openLegalPage(TERMS_URL)} accessibilityRole="link">
-              <Text style={styles.footerLinkText}>Terms of Service</Text>
-            </TouchableOpacity>
+            <FooterLink label="Terms of Service" onPress={() => openLegalPage(TERMS_URL)} />
             <Text style={styles.footerDotText}>•</Text>
-            <TouchableOpacity onPress={() => openLegalPage(PRIVACY_URL)} accessibilityRole="link">
-              <Text style={styles.footerLinkText}>Privacy Policy</Text>
-            </TouchableOpacity>
+            <FooterLink label="Privacy Policy" onPress={() => openLegalPage(PRIVACY_URL)} />
             <Text style={styles.footerDotText}>•</Text>
-            <TouchableOpacity onPress={() => setActiveModal('Disclaimer')}>
-              <Text style={styles.footerLinkText}>Disclaimer</Text>
-            </TouchableOpacity>
+            <FooterLink label="Disclaimer" onPress={() => setActiveModal('Disclaimer')} />
             <Text style={styles.footerDotText}>•</Text>
-            <TouchableOpacity onPress={() => setActiveModal('Acknowledgements')}>
-              <Text style={styles.footerLinkText}>Acknowledgements</Text>
-            </TouchableOpacity>
+            <FooterLink label="Acknowledgements" onPress={() => setActiveModal('Acknowledgements')} />
           </View>
 
           <Text style={styles.footerVersionText}>
@@ -1090,25 +1115,19 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
     gap: 8,
   },
-  footerHeading: {
-    fontFamily: fontFamilies.bold,
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  footerSubheading: {
-    fontFamily: fontFamilies.medium,
-    fontSize: 12,
-    color: '#71717A',
-    marginBottom: 6,
-  },
   footerLinksRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 6,
+    columnGap: 6,
     paddingHorizontal: 12,
+    // The links' vertical padding adds height; pull the row back so the
+    // footer keeps its spacing.
+    marginVertical: -8,
+  },
+  footerLink: {
+    paddingVertical: 11,
   },
   footerLinkText: {
     fontFamily: fontFamilies.regular,

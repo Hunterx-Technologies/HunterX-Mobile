@@ -12,11 +12,11 @@ import {
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { useScrollToTop } from '@react-navigation/native';
+import { useIsFocused, useScrollToTop } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { fetchTasksToday, completeTask, reopenTask } from '@/services/api/tasks.service';
+import { fetchTasksToday, completeTask, reopenTask, markDayCompleteSeen } from '@/services/api/tasks.service';
 import { invalidateLeaderboardCache } from '@/hooks/useLeaderboard';
 import { mapTaskToQuest, type QuestItem } from '@/utils/quests';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -60,6 +60,8 @@ import { useScrollToTopOnFocus } from '@/hooks/useScrollToTopOnFocus';
 import { readTasksTodayCache, writeTasksTodayCache } from '@/services/cache/tasksTodayCache';
 import { devWarn } from '@/services/health/devLog';
 import type { TasksTodayData } from '@/types/task';
+import { TutorialTarget } from '@/components/features/tutorial/TutorialTarget';
+import { hasSeenTutorial, makeTutorialScroller, setTutorialScroller, useTutorialStore } from '@/store/useTutorialStore';
 
 function getTodayDateStr(): string {
   const now = new Date();
@@ -83,9 +85,22 @@ function mapTasksToday(data: TasksTodayData): QuestItem[] {
   ];
 }
 
-/** "Day Complete" auto-opens once per (local) day, per account — not per device. */
-const dayCompleteStorageKey = (userId: string | number | undefined) =>
-  `hasShownDayComplete_${userId ?? 'anon'}_${getTodayDateStr()}`;
+/**
+ * "Day Complete" auto-opens once per day, per account — not per device.
+ * `day` is the date of the task list the server sent (the hunter's own day),
+ * not the clock when the key is read: a day cleared just before midnight
+ * mustn't use up the next day's showing.
+ */
+const DAY_COMPLETE_KEY_PREFIX = 'hasShownDayComplete_';
+const dayCompleteStorageKey = (userId: string | number, day: string) =>
+  `${DAY_COMPLETE_KEY_PREFIX}${userId}_${day}`;
+
+/** Drops the flags of past days (one is written per day, per account). */
+async function pruneDayCompleteFlags(today: string): Promise<void> {
+  const keys = await AsyncStorage.getAllKeys();
+  const stale = keys.filter((k) => k.startsWith(DAY_COMPLETE_KEY_PREFIX) && !k.endsWith(`_${today}`));
+  if (stale.length) await AsyncStorage.multiRemove(stale);
+}
 
 // Time for a closing modal to finish animating before the next one opens
 // (iOS drops a modal presented while another is still dismissing).
@@ -112,6 +127,12 @@ export default function MissionsHomeScreen() {
       }),
     []
   );
+
+  // Lets the app tour bring a section of home into view.
+  const [tourScroll] = useState(() =>
+    makeTutorialScroller((y) => scrollRef.current?.scrollTo({ y, animated: true }))
+  );
+  useEffect(() => setTutorialScroller('home', tourScroll.scroller), [tourScroll]);
 
   // Lets the streak break card's flame fly into the header pill.
   const streakFlameRef = useRef<View>(null);
@@ -193,6 +214,11 @@ export default function MissionsHomeScreen() {
   const lastLoadRef = useRef<{ at: number; day: string; userId: string | null } | null>(null);
   /** True once this screen has the server's answer, not just the saved copy. */
   const [tasksFresh, setTasksFresh] = useState(false);
+  // From GET /tasks/today: today's Day Complete screen was already shown for
+  // this account (any device, any login).
+  const [dayCompleteSeenOnServer, setDayCompleteSeenOnServer] = useState(false);
+  // The day today's task list belongs to (GET /tasks/today `date`).
+  const [tasksDay, setTasksDay] = useState<string | null>(null);
   const tasksFreshRef = useRef(false);
 
   const loadTasks = useCallback(async (options?: { refreshUser?: boolean }) => {
@@ -204,6 +230,8 @@ export default function MissionsHomeScreen() {
       ]);
       const mapped = mapTasksToday(tasksData);
       setQuests(mapped);
+      setDayCompleteSeenOnServer(tasksData.day_complete_seen === true);
+      setTasksDay(tasksData.date || getTodayDateStr());
       tasksFreshRef.current = true;
       setTasksFresh(true);
       lastLoadRef.current = { at: Date.now(), day: getTodayDateStr(), userId: userIdKeyRef.current };
@@ -287,6 +315,8 @@ export default function MissionsHomeScreen() {
   // popups is up, instead of opening on top of it. Day Complete waits its
   // turn in the other direction: it opens once nothing is celebrating.
   const celebrating = useCelebrationStore((s) => s.current !== null || s.queue.length > 0);
+  // The first-visit app tour covers the screen; Home's own popups wait for it.
+  const tutorialActive = useTutorialStore((s) => s.active);
   // Counts as idle a moment after the last celebration closes: iOS can't
   // present a modal while another is still dismissing — it silently doesn't
   // appear — so Day Complete waits for the closing animation to finish.
@@ -318,7 +348,13 @@ export default function MissionsHomeScreen() {
   // (the first XP is exactly when level-up / reward screens play).
   const maybeOfferPush = pushPrompt.maybeOffer;
   const isHomeModalOpen =
-    dropVisible || actionModalVisible || dayCompleteModalVisible || showBlackIntroOverlay || !!proofQuest || celebrating;
+    dropVisible ||
+    actionModalVisible ||
+    dayCompleteModalVisible ||
+    showBlackIntroOverlay ||
+    !!proofQuest ||
+    celebrating ||
+    tutorialActive;
   useEffect(() => {
     if (isHomeModalOpen) return;
     const timer = setTimeout(() => maybeOfferPush((user?.xp ?? 0) > 0), 1500);
@@ -359,24 +395,45 @@ export default function MissionsHomeScreen() {
   // one was completed (the rest may be skipped). All skipped isn't a clear.
   const dayCleared = dailyQuests.length > 0 && dailyTodoQuests.length === 0 && dailyDoneQuests.length > 0;
 
-  // Automatically pop up the MissionResultsScreen celebration ONCE per day when the day is cleared.
+  // Automatically pop up the MissionResultsScreen celebration ONCE per day
+  // per account: the first time the day is cleared. The server remembers it
+  // (day_complete_seen), so re-clearing the day (a task added from Shuffle,
+  // a skipped task reopened), logging in again or another phone doesn't show
+  // it again. The local flag covers the moment before the server's answer
+  // arrives and a failed POST (it's re-sent on the next load). The "Daily
+  // Quests Cleared" banner still opens it on demand.
   // It waits until home's other popups (the quest's action sheet, proof
   // upload…) have closed, so it never opens on top of one
   // still animating away — on iOS that open is silently dropped.
   const [dayCompletePending, setDayCompletePending] = useState(false);
+  // `${userId}_${day}` once this session has auto-opened it for that day:
+  // a later reload can't queue it again even if storage or the POST failed.
+  const autoOpenedForRef = useRef<string | null>(null);
+  // Set when an auto-open is queued; it's recorded as seen once it is
+  // actually on screen (it can wait behind a level-up / badge celebration —
+  // if the app is closed in between, it still shows next time).
+  const markSeenDayRef = useRef<string | null>(null);
   useEffect(() => {
-    if (loading || !tasksFresh) return;
-    if (!dayCleared) {
-      // Not (or no longer) cleared — e.g. a skipped task was reopened. Forget
-      // that it was shown, so clearing the day again earns the screen again.
+    // No account yet (logging in/out): the flag is per account, so wait —
+    // checking an 'anon' key would show the screen again after a re-login.
+    if (loading || !tasksFresh || user?.id == null || !tasksDay) return;
+    const userId = user.id;
+    if (!dayCleared || dayCompleteSeenOnServer || autoOpenedForRef.current === `${userId}_${tasksDay}`) {
       setDayCompletePending(false);
-      AsyncStorage.removeItem(dayCompleteStorageKey(user?.id)).catch(() => { });
       return;
     }
     let cancelled = false;
-    AsyncStorage.getItem(dayCompleteStorageKey(user?.id))
+    AsyncStorage.getItem(dayCompleteStorageKey(userId, tasksDay))
       .then((hasShown) => {
-        if (!cancelled && !hasShown) setDayCompletePending(true);
+        if (cancelled) return;
+        if (!hasShown) {
+          setDayCompletePending(true);
+          return;
+        }
+        // Shown on this phone, but the server never heard (offline, error):
+        // tell it now so other devices / a re-login don't show it again.
+        setDayCompleteSeenOnServer(true);
+        markDayCompleteSeen(tasksDay).catch((err) => devWarn('[DayCompleteSeen Error]', err));
       })
       .catch((err) => {
         console.warn('[DayCompleteModal] Storage check error:', err);
@@ -384,19 +441,75 @@ export default function MissionsHomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [loading, tasksFresh, dayCleared, user?.id]);
+  }, [loading, tasksFresh, dayCleared, dayCompleteSeenOnServer, tasksDay, user?.id]);
 
-  const otherHomeModalOpen =
-    dropVisible || actionModalVisible || showBlackIntroOverlay || !!proofQuest;
+  // Old days' flags are useless once the server has sent a new day.
   useEffect(() => {
-    if (!dayCompletePending || otherHomeModalOpen) return;
+    if (tasksDay) pruneDayCompleteFlags(tasksDay).catch(() => { });
+  }, [tasksDay]);
+
+  // Only opens while Home is the screen in front — a clear that lands while
+  // the hunter is on another tab waits until they come back to Home.
+  const isHomeFocused = useIsFocused();
+  const otherHomeModalOpen =
+    dropVisible || actionModalVisible || showBlackIntroOverlay || !!proofQuest || tutorialActive;
+  useEffect(() => {
+    if (!dayCompletePending || otherHomeModalOpen || !isHomeFocused || user?.id == null || !tasksDay) return;
+    const userId = user.id;
+    const day = tasksDay;
     const timer = setTimeout(() => {
       setDayCompletePending(false);
-      AsyncStorage.setItem(dayCompleteStorageKey(user?.id), 'true').catch(() => { });
+      setDayCompleteSeenOnServer(true);
+      autoOpenedForRef.current = `${userId}_${day}`;
+      markSeenDayRef.current = day;
       openDayComplete();
     }, MODAL_GAP_MS);
     return () => clearTimeout(timer);
-  }, [dayCompletePending, otherHomeModalOpen, openDayComplete, user?.id]);
+  }, [dayCompletePending, otherHomeModalOpen, isHomeFocused, openDayComplete, tasksDay, user?.id]);
+
+  // First visit to Home (after login or onboarding): the app tour, once per
+  // account on this device. Waits for the post-onboarding fade, today's
+  // quests and anything already celebrating, so it points at a settled screen.
+  const tutorialCheckedForRef = useRef<string | null>(null);
+  const tutorialReady =
+    isHomeFocused &&
+    !loading &&
+    userIdKey != null &&
+    !showBlackIntroOverlay &&
+    celebrationsIdle &&
+    !celebrating &&
+    !pushPrompt.visible &&
+    !dayCompleteModalVisible &&
+    !dropVisible &&
+    !actionModalVisible &&
+    !proofQuest &&
+    !routineModalVisible &&
+    !buyModalVisible;
+  useEffect(() => {
+    if (!tutorialReady || !userIdKey || tutorialCheckedForRef.current === userIdKey) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (await hasSeenTutorial(userIdKey)) {
+        tutorialCheckedForRef.current = userIdKey;
+        return;
+      }
+      if (cancelled) return;
+      tutorialCheckedForRef.current = userIdKey;
+      useTutorialStore.getState().start(userIdKey);
+    }, 900);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [tutorialReady, userIdKey]);
+
+  useEffect(() => {
+    const day = markSeenDayRef.current;
+    if (!showDayComplete || !day || user?.id == null) return;
+    markSeenDayRef.current = null;
+    AsyncStorage.setItem(dayCompleteStorageKey(user.id, day), 'true').catch(() => { });
+    markDayCompleteSeen(day).catch((err) => devWarn('[DayCompleteSeen Error]', err));
+  }, [showDayComplete, user?.id]);
 
   const prevTodoCountRef = useRef<number | null>(null);
 
@@ -667,7 +780,10 @@ export default function MissionsHomeScreen() {
         ref={scrollRef}
         onScroll={(e) => {
           scrollYRef.current = e.nativeEvent.contentOffset.y;
+          tourScroll.metrics.y = e.nativeEvent.contentOffset.y;
         }}
+        onContentSizeChange={tourScroll.onContentSizeChange}
+        onLayout={tourScroll.onLayout}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -702,29 +818,33 @@ export default function MissionsHomeScreen() {
           </TouchableOpacity>
 
           <View style={styles.headerActions}>
-            <StreakPillLanding>
-              <View style={styles.streakPill}>
-                <View ref={streakFlameRef} collapsable={false}>
-                  <Ionicons name="flame" size={20} color="#FF5500" />
+            <TutorialTarget id="home-streak">
+              <StreakPillLanding>
+                <View style={styles.streakPill}>
+                  <View ref={streakFlameRef} collapsable={false}>
+                    <Ionicons name="flame" size={20} color="#FF5500" />
+                  </View>
+                  <Text style={styles.streakText}>{displayStreak}</Text>
                 </View>
-                <Text style={styles.streakText}>{displayStreak}</Text>
-              </View>
-            </StreakPillLanding>
+              </StreakPillLanding>
+            </TutorialTarget>
 
-            <TouchableOpacity
-              style={styles.iconButton}
-              onPress={() => router.push('/notifications')}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
-              {unreadNotifications > 0 ? (
-                <View style={styles.bellBadge}>
-                  <Text style={styles.bellBadgeText}>
-                    {unreadNotifications > 9 ? '9+' : unreadNotifications}
-                  </Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
+            <TutorialTarget id="home-notifications">
+              <TouchableOpacity
+                style={styles.iconButton}
+                onPress={() => router.push('/notifications')}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
+                {unreadNotifications > 0 ? (
+                  <View style={styles.bellBadge}>
+                    <Text style={styles.bellBadgeText}>
+                      {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </Text>
+                  </View>
+                ) : null}
+              </TouchableOpacity>
+            </TutorialTarget>
           </View>
         </View>
 
@@ -749,118 +869,122 @@ export default function MissionsHomeScreen() {
         {/* TODAY'S QUESTS HEADER + SHUFFLE (routine daily tasks only) */}
         <View style={styles.questsHeaderRow}>
           <Text style={styles.sectionTitleWide}>TODAY&apos;S QUESTS</Text>
-          <TouchableOpacity
-            style={[styles.addTaskButton, deletionPending && styles.addTaskButtonDisabled]}
-            onPress={() => setRoutineModalVisible(true)}
-            disabled={deletionPending}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="repeat" size={16} color="#0A0A0A" />
-            <Text style={styles.addTaskButtonText}>Shuffle</Text>
-          </TouchableOpacity>
+          <TutorialTarget id="home-shuffle">
+            <TouchableOpacity
+              style={[styles.addTaskButton, deletionPending && styles.addTaskButtonDisabled]}
+              onPress={() => setRoutineModalVisible(true)}
+              disabled={deletionPending}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="repeat" size={16} color="#0A0A0A" />
+              <Text style={styles.addTaskButtonText}>Shuffle</Text>
+            </TouchableOpacity>
+          </TutorialTarget>
         </View>
 
         {/* FILTER TABS ROW */}
-        <View style={styles.filterTabsRow}>
-          {/* TODO Tab */}
-          <Pressable
-            style={[
-              styles.filterTab,
-              activeTab === 'todo' ? styles.filterTabActive : styles.filterTabInactive,
-            ]}
-            onPress={() => setActiveTab('todo')}
-          >
-            <Text
+        <TutorialTarget id="home-quest-filters" style={styles.filterTabsTarget}>
+          <View style={styles.filterTabsRow}>
+            {/* TODO Tab */}
+            <Pressable
               style={[
-                styles.filterTabText,
-                activeTab === 'todo' ? styles.filterTabTextActive : styles.filterTabTextInactive,
+                styles.filterTab,
+                activeTab === 'todo' ? styles.filterTabActive : styles.filterTabInactive,
               ]}
-            >
-              TODO
-            </Text>
-            <View
-              style={[
-                styles.tabBadge,
-                activeTab === 'todo' ? styles.tabBadgeActive : styles.tabBadgeInactive,
-              ]}
+              onPress={() => setActiveTab('todo')}
             >
               <Text
                 style={[
-                  styles.tabBadgeText,
-                  activeTab === 'todo' ? styles.tabBadgeTextActive : styles.tabBadgeTextInactive,
+                  styles.filterTabText,
+                  activeTab === 'todo' ? styles.filterTabTextActive : styles.filterTabTextInactive,
                 ]}
               >
-                {todoQuests.length}
+                TODO
               </Text>
-            </View>
-          </Pressable>
+              <View
+                style={[
+                  styles.tabBadge,
+                  activeTab === 'todo' ? styles.tabBadgeActive : styles.tabBadgeInactive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabBadgeText,
+                    activeTab === 'todo' ? styles.tabBadgeTextActive : styles.tabBadgeTextInactive,
+                  ]}
+                >
+                  {todoQuests.length}
+                </Text>
+              </View>
+            </Pressable>
 
-          {/* DONE Tab */}
-          <Pressable
-            style={[
-              styles.filterTab,
-              activeTab === 'done' ? styles.filterTabActive : styles.filterTabInactive,
-            ]}
-            onPress={() => setActiveTab('done')}
-          >
-            <Text
+            {/* DONE Tab */}
+            <Pressable
               style={[
-                styles.filterTabText,
-                activeTab === 'done' ? styles.filterTabTextActive : styles.filterTabTextInactive,
+                styles.filterTab,
+                activeTab === 'done' ? styles.filterTabActive : styles.filterTabInactive,
               ]}
-            >
-              DONE
-            </Text>
-            <View
-              style={[
-                styles.tabBadge,
-                activeTab === 'done' ? styles.tabBadgeActive : styles.tabBadgeInactive,
-              ]}
+              onPress={() => setActiveTab('done')}
             >
               <Text
                 style={[
-                  styles.tabBadgeText,
-                  activeTab === 'done' ? styles.tabBadgeTextActive : styles.tabBadgeTextInactive,
+                  styles.filterTabText,
+                  activeTab === 'done' ? styles.filterTabTextActive : styles.filterTabTextInactive,
                 ]}
               >
-                {doneQuests.length}
+                DONE
               </Text>
-            </View>
-          </Pressable>
+              <View
+                style={[
+                  styles.tabBadge,
+                  activeTab === 'done' ? styles.tabBadgeActive : styles.tabBadgeInactive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabBadgeText,
+                    activeTab === 'done' ? styles.tabBadgeTextActive : styles.tabBadgeTextInactive,
+                  ]}
+                >
+                  {doneQuests.length}
+                </Text>
+              </View>
+            </Pressable>
 
-          {/* SKIPPED Tab */}
-          <Pressable
-            style={[
-              styles.filterTab,
-              activeTab === 'skipped' ? styles.filterTabActive : styles.filterTabInactive,
-            ]}
-            onPress={() => setActiveTab('skipped')}
-          >
-            <Text
+            {/* SKIPPED Tab */}
+            <Pressable
               style={[
-                styles.filterTabText,
-                activeTab === 'skipped' ? styles.filterTabTextActive : styles.filterTabTextInactive,
+                styles.filterTab,
+                activeTab === 'skipped' ? styles.filterTabActive : styles.filterTabInactive,
               ]}
-            >
-              SKIPPED
-            </Text>
-            <View
-              style={[
-                styles.tabBadge,
-                activeTab === 'skipped' ? styles.tabBadgeActive : styles.tabBadgeInactive,
-              ]}
+              onPress={() => setActiveTab('skipped')}
             >
               <Text
                 style={[
-                  styles.tabBadgeText,
-                  activeTab === 'skipped' ? styles.tabBadgeTextActive : styles.tabBadgeTextInactive,
+                  styles.filterTabText,
+                  activeTab === 'skipped' ? styles.filterTabTextActive : styles.filterTabTextInactive,
                 ]}
               >
-                {skippedQuests.length}
+                SKIPPED
               </Text>
-            </View>
-          </Pressable>
-        </View>
+              <View
+                style={[
+                  styles.tabBadge,
+                  activeTab === 'skipped' ? styles.tabBadgeActive : styles.tabBadgeInactive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabBadgeText,
+                    activeTab === 'skipped' ? styles.tabBadgeTextActive : styles.tabBadgeTextInactive,
+                  ]}
+                >
+                  {skippedQuests.length}
+                </Text>
+              </View>
+            </Pressable>
+          </View>
+        </TutorialTarget>
 
         {/* CONDITIONALLY RENDER CONTENT BASED ON ACTIVE FILTER TAB */}
         {loading ? (
@@ -1530,10 +1654,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0A0A0A',
   },
+  // The margin is on the tour target around the row, so its spotlight hugs the tabs.
+  filterTabsTarget: {
+    marginBottom: 24,
+  },
   filterTabsRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 24,
   },
   filterTab: {
     flexDirection: 'row',

@@ -10,7 +10,7 @@ import { showGlobalToast } from '@/store/useToastStore';
 import { fontFamilies } from '@/theme/typography';
 import type { FriendRequest } from '@/types/friends';
 
-const FALLBACK_AVATAR = 'https://res.cloudinary.com/sc8zzixt/image/upload/w_96,h_96,c_fill/f_auto,q_auto/v1788468328/hunterx/app-assets/arise_avatar_11.jpg';
+const FALLBACK_AVATAR = 'https://res.cloudinary.com/sc8zzixt/image/upload/w_96,h_96,c_fill/f_auto,q_auto/v1794925762/hunterx/app-assets/arise_avatar_11_nobg.png';
 
 /**
  * Friend requests waiting for me, on the Invite Friends screen (the only
@@ -22,9 +22,7 @@ export function FriendRequestsStrip({ onOpen }: { onOpen: (request: FriendReques
   if (requests.length === 0) return null;
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>
-        Friend requests <Text style={styles.count}>· {requests.length}</Text>
-      </Text>
+      <Text style={styles.title}>Friend requests</Text>
       {requests.map((r) => (
         <RequestRow key={r.userId} request={r} onOpen={onOpen} />
       ))}
@@ -99,9 +97,6 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.bold,
     fontSize: 14,
     color: '#FFFFFF',
-  },
-  count: {
-    color: '#FE5B01',
   },
   row: {
     flexDirection: 'row',

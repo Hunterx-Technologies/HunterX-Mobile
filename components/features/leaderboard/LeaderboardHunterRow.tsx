@@ -26,7 +26,7 @@ import { fontFamilies } from '@/theme/typography';
 // through getAvatarSource()/optimizeCloudinaryUrl() which would insert
 // a second, redundant transform segment on top of the one the backend
 // already applied.
-const FALLBACK_AVATAR = 'https://res.cloudinary.com/sc8zzixt/image/upload/w_96,h_96,c_fill/f_auto,q_auto/v1788468328/hunterx/app-assets/arise_avatar_11.jpg';
+const FALLBACK_AVATAR = 'https://res.cloudinary.com/sc8zzixt/image/upload/w_96,h_96,c_fill/f_auto,q_auto/v1794925762/hunterx/app-assets/arise_avatar_11_nobg.png';
 const BLURHASH = 'L6PZfSi_.AyE_3t7t7R**0o#DgR4';
 
 export interface LeaderboardHunter {
@@ -60,7 +60,8 @@ const NameWithStreak: React.FC<{ name: string; streak?: number | null; nameStyle
 
 interface LeaderboardHunterRowProps {
   hunter: LeaderboardHunter;
-  onPress?: (hunter: LeaderboardHunter) => void;
+  /** `pageY`: where on screen the row was tapped. */
+  onPress?: (hunter: LeaderboardHunter, pageY?: number) => void;
 }
 
 // ── Top 3: gold, silver and bronze ───────────────────────────
@@ -132,7 +133,8 @@ const SHINE_EVERY_MS = 3600;
 const Top3Card: React.FC<{
   hunter: LeaderboardHunter;
   rank: 1 | 2 | 3;
-  onPress?: (hunter: LeaderboardHunter) => void;
+  /** `pageY`: where on screen the row was tapped. */
+  onPress?: (hunter: LeaderboardHunter, pageY?: number) => void;
   formatScore: (val: number) => string;
 }> = ({ hunter, rank, onPress, formatScore }) => {
   const metal = METALS[rank];
@@ -271,7 +273,7 @@ const Top3Card: React.FC<{
 
   if (onPress) {
     return (
-      <TouchableOpacity activeOpacity={0.85} onPress={() => onPress(hunter)} style={styles.cardWrapper}>
+      <TouchableOpacity activeOpacity={0.85} onPress={(e) => onPress(hunter, e.nativeEvent.pageY)} style={styles.cardWrapper}>
         {content}
       </TouchableOpacity>
     );
@@ -350,7 +352,7 @@ const LeaderboardHunterRowComponent: React.FC<LeaderboardHunterRowProps> = ({
       return (
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onPress(hunter)}
+          onPress={(e) => onPress(hunter, e.nativeEvent.pageY)}
           style={styles.cardWrapper}
         >
           {CardContent}
@@ -440,7 +442,7 @@ const LeaderboardHunterRowComponent: React.FC<LeaderboardHunterRowProps> = ({
     return (
       <TouchableOpacity
         activeOpacity={0.8}
-        onPress={() => onPress(hunter)}
+        onPress={(e) => onPress(hunter, e.nativeEvent.pageY)}
       >
         {RowContent}
       </TouchableOpacity>
