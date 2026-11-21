@@ -5,8 +5,10 @@ Flow: `services/iap/questPurchases.ts` → backend `POST /api/purchases`
 → store payment sheet → `POST /api/purchases/verify` (the RevenueCat webhook
 unlocks the quest too if the app dies before verify).
 
-Every price is one **consumable** product named `quest_unlock_<price>`:
-₹499 → `quest_unlock_499`. Each paid-quest price on UAT needs its own product.
+Every quest period + price is one **consumable** product named
+`quest_unlock_<daily|weekly|monthly>_<price>`: a ₹499 WEEKLY quest →
+`quest_unlock_weekly_499`, a ₹1199 MONTHLY quest → `quest_unlock_monthly_1199`.
+Each period/price combination on UAT needs its own product.
 
 ## Already done (code)
 
@@ -23,7 +25,8 @@ Every price is one **consumable** product named `quest_unlock_<price>`:
 ## Level 0 — RevenueCat Test Store (dev client, no store setup)
 
 1. `.env`: `EXPO_PUBLIC_REVENUECAT_TEST_STORE_KEY=test_…` (already set locally).
-2. RevenueCat → Test Store → add product `quest_unlock_499`.
+2. RevenueCat → Test Store → add a product per local paid quest, e.g.
+   `quest_unlock_weekly_499`, `quest_unlock_monthly_1199`.
 3. Backend `.env`: `REVENUECAT_SECRET_API_KEY`, `IAP_ALLOW_SANDBOX=true`,
    `REVENUECAT_APP_USER_PREFIX=local_`.
 4. Dev build (`npx expo run:android|ios`). The Test Store key is used only in
@@ -36,7 +39,7 @@ Every price is one **consumable** product named `quest_unlock_<price>`:
       Purchase key (.p8) from App Store Connect.
 - [ ] Add the Play Store app (`com.hunterx.mobile`) with a Google Cloud
       service-account JSON that has Play Console financial access.
-- [ ] Import / create the `quest_unlock_499` product for both stores.
+- [ ] Import / create the `quest_unlock_<period>_<price>` products for both stores.
 - [ ] Webhook: URL `https://api-uat.hunterx.co.in/api/purchases/revenuecat-webhook`,
       Authorization header = UAT's `REVENUECAT_WEBHOOK_AUTH`.
 
@@ -56,7 +59,7 @@ Every price is one **consumable** product named `quest_unlock_<price>`:
 
 ### iOS (App Store Connect)
 - [ ] Paid Apps agreement + banking/tax active (products don't load without it).
-- [ ] Consumable IAP `quest_unlock_499`, price ₹499, status "Ready to Submit"
+- [ ] Consumable IAP per product (e.g. `quest_unlock_monthly_1199`, ₹1199), status "Ready to Submit"
       with a review screenshot.
 - [ ] Sandbox tester: Users and Access → Sandbox → Test Accounts.
 - [ ] Build: `eas build -p ios --profile testflight --auto-submit`. TestFlight
@@ -68,7 +71,7 @@ Every price is one **consumable** product named `quest_unlock_<price>`:
 - [ ] Upload one build to **Internal testing** first; Play lists in-app
       products only for apps that already have a build with the BILLING
       permission (the SDK adds it).
-- [ ] In-app product `quest_unlock_499`, ₹499, active.
+- [ ] In-app product per product id (e.g. `quest_unlock_monthly_1199`, ₹1199), active.
 - [ ] Settings → License testing: add the tester Gmail accounts (they get
       "Test card, always approves / declines / slow").
 - [ ] Testers join the internal track and install **from Play**.

@@ -8,7 +8,7 @@ export type StorePlatform = 'ios' | 'android';
 export interface QuestCheckout {
   purchase_id: string;
   task_id: string;
-  /** RevenueCat / store product to buy, e.g. quest_unlock_499. */
+  /** RevenueCat / store product to buy, e.g. quest_unlock_weekly_499. */
   product_id: string;
   /** RevenueCat customer to buy as — <env prefix><user id>, e.g. uat_7. */
   app_user_id: string;

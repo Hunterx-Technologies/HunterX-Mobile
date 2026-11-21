@@ -1,7 +1,7 @@
 // Paid quests are bought through RevenueCat (react-native-purchases).
 //
 //   buyQuest(taskId)
-//     1. POST /purchases          → which product to buy (quest_unlock_<price>)
+//     1. POST /purchases          → which product to buy (quest_unlock_<period>_<price>)
 //     2. RevenueCat purchase       (logged in as the app_user_id the backend
 //                                   gave — e.g. uat_7 — so it and the webhook
 //                                   can find the payment)
