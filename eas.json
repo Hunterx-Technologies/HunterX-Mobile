@@ -40,6 +40,17 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-uat.hunterx.co.in/api"
       }
+    },
+    "play-internal": {
+      "extends": "production",
+      "environment": "preview",
+      "distribution": "store",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api-uat.hunterx.co.in/api"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   },
   "submit": {
