@@ -19,3 +19,10 @@
 **/*-gradle-plugin/build/**
 **/*-gradle-plugin/.gradle/**
 **/*-gradle-plugin/bin/**
+
+# Gradle state and output inside native packages' android/ folders (e.g.
+# @sentry/react-native's android/.gradle and its replay-stubs subproject),
+# left by local release builds. The defaults only cover android/build.
+**/android/.gradle/**
+**/android/*/.gradle/**
+**/android/*/build/**
