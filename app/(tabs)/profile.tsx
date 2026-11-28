@@ -57,7 +57,7 @@ import { useAvatarsReady } from '@/services/api/avatar.service';
 import { invalidateLeaderboardCache } from '@/hooks/useLeaderboard';
 import { useScrollToTopOnFocus } from '@/hooks/useScrollToTopOnFocus';
 import { MountWhenOpened } from '@/components/common/MountWhenOpened';
-import { makeTutorialScroller, setTutorialScroller, useTutorialStore } from '@/store/useTutorialStore';
+import { makeTutorialScroller, setTutorialScroller } from '@/store/useTutorialStore';
 import { TutorialTarget } from '@/components/features/tutorial/TutorialTarget';
 import { PRIVACY_URL, TERMS_URL, openLegalPage } from '@/utils/legalLinks';
 
@@ -380,11 +380,6 @@ export default function ProfileScreen() {
       case 'rewards':
         router.push('/rewards');
         break;
-      case 'app_tour':
-        // The tour starts on Home; give the tab a moment to come forward.
-        router.navigate('/(tabs)');
-        setTimeout(() => useTutorialStore.getState().start(user?.id ?? null), 450);
-        break;
       case 'rate_app':
         setIsRateModalVisible(true);
         break;
@@ -620,11 +615,6 @@ export default function ProfileScreen() {
             icon="people-outline"
             label="Invite a friend"
             onPress={() => handleMenuPress('invite')}
-          />
-          <MenuItem
-            icon="compass-outline"
-            label="Replay app tour"
-            onPress={() => handleMenuPress('app_tour')}
           />
           <MenuItem
             icon="settings-outline"

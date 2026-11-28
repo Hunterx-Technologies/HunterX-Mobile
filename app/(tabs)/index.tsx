@@ -39,7 +39,6 @@ import { showGlobalToast } from '@/store/useToastStore';
 import { HomeOverlays } from '@/components/features/missions/HomeOverlays';
 import { showHomeErrorToast, useHomeOverlayStore } from '@/store/useHomeOverlayStore';
 import { WeeklyTracker } from '@/components/features/streaks/WeeklyTracker';
-import * as Haptics from 'expo-haptics';
 import { playTaskDoneSound } from '@/services/audio/taskDoneSound';
 import { useAuth } from '@/hooks/useAuth';
 import { useLootDrop } from '@/hooks/useLootDrop';
@@ -513,10 +512,16 @@ export default function MissionsHomeScreen() {
     if (!loading) {
       const prevCount = prevTodoCountRef.current;
       const currentCount = todoQuests.length;
+      // Nothing left to do but something was completed: show Done instead
+      // of an empty To-Do list. (All skipped stays on To-Do's empty state.)
+      const allDone = currentCount === 0 && doneQuests.length > 0;
 
-      // On initial load, default to 'todo' tab so user can see To-Do tab and Daily Quests Cleared banner
       if (prevCount === null) {
-        setActiveTab('todo');
+        setActiveTab(allDone ? 'done' : 'todo');
+      }
+      // The last To-Do quest was just completed
+      else if (prevCount > 0 && allDone) {
+        setActiveTab('done');
       }
       // Action occurred: task reopened/added back to todo
       else if (currentCount > 0 && prevCount === 0) {
@@ -525,7 +530,7 @@ export default function MissionsHomeScreen() {
 
       prevTodoCountRef.current = currentCount;
     }
-  }, [loading, todoQuests.length, quests.length]);
+  }, [loading, todoQuests.length, doneQuests.length, quests.length]);
 
   // While the account waits to be deleted, quest actions are off (the
   // server refuses them too, with ACCOUNT_PENDING_DELETION).
@@ -966,6 +971,14 @@ export default function MissionsHomeScreen() {
                       There are no tasks assigned to you for today.
                     </Text>
                   </View>
+                ) : todoQuests.length === 0 ? (
+                  <View style={styles.emptyStateCard}>
+                    <Ionicons name="trophy" size={54} color="#71717A" />
+                    <Text style={styles.emptyStateTitle}>Daily Quests Cleared!</Text>
+                    <Text style={styles.emptyStateSubtext}>
+                      No quests remain. Return when the next gate opens.
+                    </Text>
+                  </View>
                 ) : (
                   <>
                     {/* DAILY QUESTS Section or PEAK REACHED Banner */}
@@ -984,20 +997,6 @@ export default function MissionsHomeScreen() {
                             All objectives successfully resolved for today. Arise, Hunter.
                           </Text>
                         </View>
-
-                        {dayCleared && (
-                          <TouchableOpacity
-                            style={styles.peakShareBtn}
-                            activeOpacity={0.85}
-                            onPress={() => {
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                              openDayComplete();
-                            }}
-                          >
-                            <Text style={styles.peakShareBtnText}>CELEBRATE</Text>
-                            <Ionicons name="sparkles" size={14} color="#0A0A0A" />
-                          </TouchableOpacity>
-                        )}
                       </LinearGradient>
                     ) : dailyTodoQuests.length > 0 ? (
                       <>
@@ -1341,22 +1340,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: '#FFFFFF',
     marginTop: 4,
-  },
-  peakShareBtn: {
-    backgroundColor: '#FAF8F5',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  peakShareBtnText: {
-    fontFamily: fontFamilies.bold,
-    fontSize: 13,
-    color: '#0A0A0A',
-    letterSpacing: 1,
   },
   screen: {
     backgroundColor: '#09090B',
