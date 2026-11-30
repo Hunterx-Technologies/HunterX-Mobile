@@ -27,8 +27,8 @@ export default function TabsLayout() {
   const hasFriendRequests = useFriendsStore((s) => s.requests.length > 0);
   // Loaded here (not only on Leaderboard) so the dot shows from launch.
   // Pushes can't be relied on to update it while the app is open: the server
-  // holds friend-request pushes in quiet hours (22:00-07:00) and sends one
-  // per sender per day. So it's also checked every minute while the app is in
+  // sends one friend-request push per sender per day. So it's also checked
+  // every minute while the app is in
   // the foreground, on a tab switch (at most every 15s), and when the app
   // comes back.
   const signedIn = isAuthenticated && isOnboarded && !isBootstrapping;

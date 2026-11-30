@@ -24,11 +24,11 @@ Done (2026-10-09):
 - System Settings: banner when push is off at OS level (Enable → OS prompt, or → phone Settings if denied);
   "Remind me at" time chips under Task Reminders (`reminder_time`); dead local notification flags removed from `useSettingsStore`/profile
 - Live-tested against the local backend: device register/validate/unregister, settings timezone/reminder_time,
-  broadcast preview/send, quiet-hours deferral, dispatcher `no_device`, inbox list/unread/read, broadcast history
+  broadcast preview/send, dispatcher `no_device`, inbox list/unread/read, broadcast history
 
 **Device testing tools** (backend, disabled in production unless `PUSH_TEST_ENABLED=true`):
 - `POST /api/notifications/test` (Bearer token) — body optional `{ type, title, body, url }` → sends the caller a push
-  immediately, ignoring settings / quiet hours / cap; returns `{ devices, push_status, push_error }`
+  immediately, ignoring settings / cap; returns `{ devices, push_status, push_error }`
 - `npm run push:test -- <userId|email> [TYPE] [/route]` in HunterX-Backend — same thing without a token
 - Android dev build #1 (1fa0270c) failed: Health Connect needs minSdk 26 but EAS used 24 — `android.minSdkVersion` in
   app.json is ignored on SDK 54 (local `android/` had been hand-edited). Fixed with `expo-build-properties` plugin
@@ -106,7 +106,7 @@ sends it after commit — so a rolled-back level-up never pushes. Transport = **
   + `src/services/pushDispatchService.js` (claim → send → SENT / retry ×3 with backoff / FAILED;
   receipt check every 15 min; `DeviceNotRegistered` tokens deleted)
   - Gating via `config/notificationTypes.js` → `isNotificationEnabled()` (`notify_all` + type's `notify_*`)
-- [x] **1.3 Guardrails** 🖥️ (in `createNotification`) — quiet hours 22:00–07:00 local (deferred via `deliver_after`),
+- [x] **1.3 Guardrails** 🖥️ (in `createNotification`) — no quiet hours (removed 2026-11-30; pushes go out immediately),
   daily cap 3 for `DAILY_MOTIVATION`/`TASK_REMINDER` (over-cap rows stay in inbox as `SKIPPED`),
   `options.dedupeKey` for idempotent scheduled jobs, backlog older than 6h expires instead of blasting
 - [x] **1.4 Notification log** 🖥️ — `notifications.push_status|push_attempts|pushed_at|push_error|deliver_after|dedupe_key`
@@ -122,7 +122,7 @@ sends it after commit — so a rolled-back level-up never pushes. Transport = **
 
 All in `src/services/scheduledNotificationJobs.js`, run by `src/cron/notificationScheduler.js`.
 Tasks/streaks/weeks roll over on **IST**, so deadline jobs run on the IST clock; "nice moment" jobs
-run at the user's local time. Deadline jobs pass `expiresAt` → dropped if quiet hours would push them past the deadline.
+run at the user's local time. Deadline jobs pass `expiresAt` → dropped if the deadline has already passed.
 
 - [x] **2.1 Daily quest reminder** — user-local `reminder_time` (default 19:00), only if today's daily tasks are still open
   - "Quests await, Hunter" · `TASK_REMINDER` · `notify_task_reminders`
@@ -178,7 +178,7 @@ run at the user's local time. Deadline jobs pass `expiresAt` → dropped if quie
   - `GET /api/notifications?cursor=<id>&limit=20` → `{ notifications, next_cursor, unread_count }` (newest first, max 50)
   - `GET /api/notifications/unread-count` → `{ unread_count }`
   - `POST /api/notifications/read` `{ ids: [...] }` or `{ all: true }` → `{ unread_count }` (own rows only)
-  - A row appears once due (`deliver_after <= now`) — quiet-hours-deferred items don't show early; cap-SKIPPED ones still show
+  - A row appears once due (`deliver_after <= now`) — scheduled broadcasts don't show early; cap-SKIPPED ones still show
   - Each item carries a resolved `url` (`data.url`, else the type's default route)
 - [x] **5.2 Inbox screen** 📱 — `app/notifications.tsx`: per-type icon, unread dot + tint, relative time, tap → mark read + open `url`,
   "Read all", pull-to-refresh, infinite scroll, skeleton / empty / error+retry states; header per AGENTS.md
@@ -197,7 +197,7 @@ run at the user's local time. Deadline jobs pass `expiresAt` → dropped if quie
 - [x] **6.3 Broadcasts** — backend `broadcastService.js` + admin routes:
   - `POST /api/admin/notifications/broadcast` `{ title ≤65, body ≤240, url?, audience: all|inactive|users, inactive_days?, user_ids?, dry_run? }`
   - `GET /api/admin/notifications/broadcasts` → history with recipients / pushed / pending / not_pushed / read
-  - Excludes `notify_announcements`/`notify_all` off; per-user quiet hours; idempotent per broadcast (`dedupe_key`)
+  - Excludes `notify_announcements`/`notify_all` off; idempotent per broadcast (`dedupe_key`)
   - **HunterX-Admin**: Notifications page (was "Coming soon") — compose, destination picker, notification preview,
     "Preview recipients" (dry run) → "Send to N", history table; sidebar item enabled
 - [x] **6.4 Win-back** — job `win_back`, user-local 12:00, exactly 3 / 7 / 14 local days since last seen
