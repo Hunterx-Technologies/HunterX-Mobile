@@ -155,8 +155,11 @@ run at the user's local time. Deadline jobs pass `expiresAt` → dropped if quie
 - [x] **3.6 Burst on one completion** (mobile foreground handler hides these banners) — a single task completion can queue LEVEL_UP + RANK_UP + DRAGON_EVOLUTION
   (+ STREAK_MILESTONE + REWARD_READY) at once. User is in-app at that moment, so plan: mobile foreground handler
   suppresses the banner (Phase 0.3) — or collapse server-side later if it's noisy in background
-- [ ] **3.7 Pre-existing bug (not push-related)** — 21-day `STREAK_21` coupon never grants: `bumpDailyStreak` routes 21
-  to `checkAndAwardStreakMilestoneBadge`, which returns early because `STREAK_MILESTONE_BADGES` has no 21 entry
+- [x] **3.7 Pre-existing bug (not push-related)** — 21-day `STREAK_21` coupon never granted: `bumpDailyStreak` routed 21
+  to `checkAndAwardStreakMilestoneBadge`, which returned early because `STREAK_MILESTONE_BADGES` had no 21 entry.
+  Fixed in HunterX-Backend `2faa830` (17 streak badges): 21 = "Habit Forged", and streak coupons now come from
+  `allocateTriggerCard('STREAK', days)` on every streak day, independent of badges. A 21-day scratch card still needs a
+  live STREAK/21 reward with coupons set up in the admin panel.
 
 ## Phase 4 — P1 Social & referral ✅ (backend + mobile settings done)
 
