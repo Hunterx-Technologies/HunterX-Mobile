@@ -1,5 +1,17 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback } from 'react';
 import { StyleSheet, View, Dimensions } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import Svg, {
   Defs,
   RadialGradient,
@@ -11,6 +23,7 @@ import Svg, {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import FontAwesome5 from '@expo/vector-icons/FontAwesome5';
+import { useTutorialStore } from '@/store/useTutorialStore';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -23,56 +36,51 @@ const RX = Math.min(GRAPHIC_WIDTH * 0.32, 100);
 const RY = 82;
 const BADGE_SIZE = 46;
 const BADGE_RADIUS = BADGE_SIZE / 2;
+const TWO_PI = 2 * Math.PI;
+const ORBIT_MS = 15000; // one full orbit
+const DEG = Math.PI / 180;
 
+/**
+ * Four badges orbiting a pulsing heart. One shared angle runs on the UI
+ * thread, and only transforms and opacity move, so nothing re-renders.
+ * (It used to setState from a requestAnimationFrame loop: a full React
+ * render and Fabric commit every frame, which never stopped, even behind
+ * other tabs, and made every screen after Metrics lag on low-end phones.)
+ *
+ * The orbit runs only while this screen is focused (useFocusEffect reaches a
+ * frozen tab, unlike useIsFocused) and rests under the app tour's dim.
+ */
 export function OrbitalHealthGraphic() {
-  const [angle, setAngle] = useState(0);
-  const animRef = useRef<number | null>(null);
+  const angle = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
+  const touring = useTutorialStore((s) => s.active);
 
-  useEffect(() => {
-    let lastTime = Date.now();
-    const speed = (2 * Math.PI) / 15000; // Smooth 15-second orbit cycle
+  useFocusEffect(
+    useCallback(() => {
+      if (reduceMotion || touring) return;
+      // Finish the current lap from wherever it paused, then loop.
+      angle.value = withSequence(
+        withTiming(TWO_PI, { duration: ORBIT_MS * (1 - angle.value / TWO_PI), easing: Easing.linear }),
+        withRepeat(
+          withSequence(
+            withTiming(0, { duration: 0 }),
+            withTiming(TWO_PI, { duration: ORBIT_MS, easing: Easing.linear })
+          ),
+          -1,
+          false
+        )
+      );
+      return () => cancelAnimation(angle);
+    }, [reduceMotion, touring, angle])
+  );
 
-    const animate = () => {
-      const now = Date.now();
-      const delta = now - lastTime;
-      lastTime = now;
-
-      setAngle((prev) => (prev + speed * delta) % (2 * Math.PI));
-      animRef.current = requestAnimationFrame(animate);
-    };
-
-    animRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (animRef.current) {
-        cancelAnimationFrame(animRef.current);
-      }
-    };
-  }, []);
-
-  // Center Heart Breathing / Pulse factor
-  const heartPulse = 1 + 0.08 * Math.sin(angle * 4);
-  const heartGlowOpacity = 0.82 + 0.18 * Math.sin(angle * 4);
-
-  // 1. Running Person (Base offset: 310 deg)
-  const radRunning = angle + (310 * Math.PI) / 180;
-  const xRunning = CENTER_X + RX * Math.cos(radRunning) - BADGE_RADIUS;
-  const yRunning = CENTER_Y + RY * Math.sin(radRunning) - BADGE_RADIUS;
-
-  // 2. Bed / Sleep (Base offset: 35 deg)
-  const radBed = angle + (35 * Math.PI) / 180;
-  const xBed = CENTER_X + RX * Math.cos(radBed) - BADGE_RADIUS;
-  const yBed = CENTER_Y + RY * Math.sin(radBed) - BADGE_RADIUS;
-
-  // 3. Flame / Fire (Base offset: 135 deg)
-  const radFire = angle + (135 * Math.PI) / 180;
-  const xFire = CENTER_X + RX * Math.cos(radFire) - BADGE_RADIUS;
-  const yFire = CENTER_Y + RY * Math.sin(radFire) - BADGE_RADIUS;
-
-  // 4. Bar Chart / Stats (Base offset: 215 deg)
-  const radChart = angle + (215 * Math.PI) / 180;
-  const xChart = CENTER_X + RX * Math.cos(radChart) - BADGE_RADIUS;
-  const yChart = CENTER_Y + RY * Math.sin(radChart) - BADGE_RADIUS;
+  // Center heart breathing / pulse (4 beats per orbit)
+  const heartStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + 0.08 * Math.sin(angle.value * 4) }],
+  }));
+  const heartRingStyle = useAnimatedStyle(() => ({
+    opacity: 0.82 + 0.18 * Math.sin(angle.value * 4),
+  }));
 
   return (
     <View style={[styles.container, { width: GRAPHIC_WIDTH, height: GRAPHIC_HEIGHT }]}>
@@ -152,28 +160,14 @@ export function OrbitalHealthGraphic() {
 
         {/* Inner Glowing Center Disc */}
         <Circle cx={CENTER_X} cy={CENTER_Y} r={42} fill="url(#heartCoreGlowLarge)" />
-        <Circle
-          cx={CENTER_X}
-          cy={CENTER_Y}
-          r={34}
-          fill="#1C0609"
-          stroke="#FF4A40"
-          strokeWidth="1.8"
-          strokeOpacity={heartGlowOpacity}
-        />
+        <Circle cx={CENTER_X} cy={CENTER_Y} r={34} fill="#1C0609" />
       </Svg>
 
+      {/* The disc's glowing rim, pulsing with the heart */}
+      <Animated.View pointerEvents="none" style={[styles.heartRing, heartRingStyle]} />
+
       {/* Prominent Pulsing Center Heart */}
-      <View
-        style={[
-          styles.centerHeartWrapper,
-          {
-            top: CENTER_Y - 32,
-            left: CENTER_X - 32,
-            transform: [{ scale: heartPulse }],
-          },
-        ]}
-      >
+      <Animated.View style={[styles.centerHeartWrapper, heartStyle]}>
         <Svg width={36} height={34} viewBox="0 0 24 24">
           <Defs>
             <SvgGradient id="centerHeartFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -187,29 +181,46 @@ export function OrbitalHealthGraphic() {
             fill="url(#centerHeartFillGrad)"
           />
         </Svg>
-      </View>
+      </Animated.View>
 
       {/* 1. Orbiting Running Badge */}
-      <View style={[styles.orbitBadge, { left: xRunning, top: yRunning }]}>
+      <OrbitBadge angle={angle} offset={310 * DEG}>
         <FontAwesome5 name="running" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
-      </View>
+      </OrbitBadge>
 
       {/* 2. Orbiting Bed / Sleep Badge */}
-      <View style={[styles.orbitBadge, { left: xBed, top: yBed }]}>
+      <OrbitBadge angle={angle} offset={35 * DEG}>
         <Ionicons name="bed" size={19} color="#DCEBFF" />
-      </View>
+      </OrbitBadge>
 
       {/* 3. Orbiting Fire / Flame Badge */}
-      <View style={[styles.orbitBadge, { left: xFire, top: yFire }]}>
+      <OrbitBadge angle={angle} offset={135 * DEG}>
         <MaterialCommunityIcons name="fire" size={23} color="#FF6E2E" />
-      </View>
+      </OrbitBadge>
 
       {/* 4. Orbiting Bar Chart / Stats Badge */}
-      <View style={[styles.orbitBadge, { left: xChart, top: yChart }]}>
+      <OrbitBadge angle={angle} offset={215 * DEG}>
         <Ionicons name="stats-chart" size={18} color="#FFFFFF" />
-      </View>
+      </OrbitBadge>
     </View>
   );
+}
+
+/** A badge riding the elliptical orbit, `offset` radians ahead of the angle. */
+function OrbitBadge({
+  angle,
+  offset,
+  children,
+}: {
+  angle: SharedValue<number>;
+  offset: number;
+  children: React.ReactNode;
+}) {
+  const style = useAnimatedStyle(() => {
+    const a = angle.value + offset;
+    return { transform: [{ translateX: RX * Math.cos(a) }, { translateY: RY * Math.sin(a) }] };
+  });
+  return <Animated.View style={[styles.orbitBadge, style]}>{children}</Animated.View>;
 }
 
 const styles = StyleSheet.create({
@@ -223,8 +234,21 @@ const styles = StyleSheet.create({
   svg: {
     position: 'absolute',
   },
+  heartRing: {
+    position: 'absolute',
+    // Same circle as the old SVG stroke (r 34, centred on the line).
+    top: CENTER_Y - 34.9,
+    left: CENTER_X - 34.9,
+    width: 69.8,
+    height: 69.8,
+    borderRadius: 34.9,
+    borderWidth: 1.8,
+    borderColor: '#FF4A40',
+  },
   centerHeartWrapper: {
     position: 'absolute',
+    top: CENTER_Y - 32,
+    left: CENTER_X - 32,
     width: 64,
     height: 64,
     borderRadius: 32,
@@ -239,6 +263,8 @@ const styles = StyleSheet.create({
   },
   orbitBadge: {
     position: 'absolute',
+    left: CENTER_X - BADGE_RADIUS,
+    top: CENTER_Y - BADGE_RADIUS,
     width: BADGE_SIZE,
     height: BADGE_SIZE,
     borderRadius: BADGE_RADIUS,
