@@ -5,7 +5,7 @@ import Animated, {
   cancelAnimation,
   useAnimatedProps,
   useAnimatedStyle,
-  useDerivedValue,
+  useAnimatedReaction,
   useReducedMotion,
   useSharedValue,
   withRepeat,
@@ -103,11 +103,19 @@ export function TutorialScratchDemo({ width, height = 150 }: { width: number; he
     return { xs: px, ys: py, cum: run, total: run[run.length - 1], d: path };
   }, [width, height]);
 
-  // How much of the zigzag has been scratched, 0..1.
-  const scratched = useDerivedValue(() => {
-    const t = clock.value;
-    return t >= RESET_START ? 0 : SCRATCH_EASE(clamp01((t - SCRATCH_START) / (SCRATCH_END - SCRATCH_START)));
-  });
+  // How much of the zigzag has been scratched, 0..1. Written only when it
+  // changes: every write redraws the foil canvas, and outside the scratch
+  // itself (over half the loop) it holds still, so the canvas can too.
+  const scratched = useSharedValue(reduceMotion ? 1 : 0);
+  useAnimatedReaction(
+    () => {
+      const t = clock.value;
+      return t >= RESET_START ? 0 : SCRATCH_EASE(clamp01((t - SCRATCH_START) / (SCRATCH_END - SCRATCH_START)));
+    },
+    (next) => {
+      if (Math.abs(next - scratched.value) > 0.0005) scratched.value = next;
+    }
+  );
 
   // The foil fades once mostly scratched, and comes back for the next loop.
   const foilStyle = useAnimatedStyle(() => {

@@ -58,7 +58,9 @@ import { readTasksTodayCache, writeTasksTodayCache } from '@/services/cache/task
 import { devWarn } from '@/services/health/devLog';
 import type { TasksTodayData } from '@/types/task';
 import { TutorialTarget } from '@/components/features/tutorial/TutorialTarget';
-import { hasSeenTutorial, makeTutorialScroller, setTutorialScroller, useTutorialStore } from '@/store/useTutorialStore';
+import { hasSeenTutorial, useTutorialStore } from '@/store/useTutorialStore';
+import { useTutorialScroll } from '@/components/features/tutorial/useTutorialScroll';
+import { FPS_METER_ENABLED } from '@/components/common/FpsMeter';
 
 function getTodayDateStr(): string {
   const now = new Date();
@@ -125,10 +127,7 @@ export default function MissionsHomeScreen() {
   );
 
   // Lets the app tour bring a section of home into view.
-  const [tourScroll] = useState(() =>
-    makeTutorialScroller((y) => scrollRef.current?.scrollTo({ y, animated: true }))
-  );
-  useEffect(() => setTutorialScroller('home', tourScroll.scroller), [tourScroll]);
+  const { ref: scrollViewRef, tour: tourScroll } = useTutorialScroll('home', scrollRef);
 
   // Lets the streak break card's flame fly into the header pill.
   const streakFlameRef = useRef<View>(null);
@@ -483,7 +482,8 @@ export default function MissionsHomeScreen() {
     if (!tutorialReady || !userIdKey || tutorialCheckedForRef.current === userIdKey) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (await hasSeenTutorial(userIdKey)) {
+      // FPS-meter test builds replay the tour on every cold start.
+      if (!FPS_METER_ENABLED && (await hasSeenTutorial(userIdKey))) {
         tutorialCheckedForRef.current = userIdKey;
         return;
       }
@@ -736,7 +736,7 @@ export default function MissionsHomeScreen() {
       <ScrollView
         bounces={false}
         overScrollMode="never"
-        ref={scrollRef}
+        ref={scrollViewRef}
         onScroll={(e) => {
           scrollYRef.current = e.nativeEvent.contentOffset.y;
           tourScroll.metrics.y = e.nativeEvent.contentOffset.y;

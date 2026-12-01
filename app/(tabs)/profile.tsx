@@ -57,7 +57,7 @@ import { useAvatarsReady } from '@/services/api/avatar.service';
 import { invalidateLeaderboardCache } from '@/hooks/useLeaderboard';
 import { useScrollToTopOnFocus } from '@/hooks/useScrollToTopOnFocus';
 import { MountWhenOpened } from '@/components/common/MountWhenOpened';
-import { makeTutorialScroller, setTutorialScroller } from '@/store/useTutorialStore';
+import { useTutorialScroll } from '@/components/features/tutorial/useTutorialScroll';
 import { TutorialTarget } from '@/components/features/tutorial/TutorialTarget';
 import { PRIVACY_URL, TERMS_URL, openLegalPage } from '@/utils/legalLinks';
 
@@ -98,10 +98,7 @@ export default function ProfileScreen() {
   useScrollToTop(scrollRef);
 
   // Lets the app tour bring Rewards into view.
-  const [tourScroll] = useState(() =>
-    makeTutorialScroller((y) => scrollRef.current?.scrollTo({ y, animated: true }))
-  );
-  useEffect(() => setTutorialScroller('profile', tourScroll.scroller), [tourScroll]);
+  const { ref: scrollViewRef, tour: tourScroll } = useTutorialScroll('profile', scrollRef);
 
   useFocusEffect(
     useCallback(() => {
@@ -467,7 +464,7 @@ export default function ProfileScreen() {
       <ScrollView
         bounces={false}
         overScrollMode="never"
-        ref={scrollRef}
+        ref={scrollViewRef}
         onScroll={(e) => {
           tourScroll.metrics.y = e.nativeEvent.contentOffset.y;
         }}
