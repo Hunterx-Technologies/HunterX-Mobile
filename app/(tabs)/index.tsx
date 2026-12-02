@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { useIsFocused, useScrollToTop } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -325,6 +325,7 @@ export default function MissionsHomeScreen() {
   // opens the wallet, it waits there and opens once the hunter is back on
   // Home, instead of covering the card they are about to scratch.
   const isHomeFocused = useIsFocused();
+  const navigation = useNavigation();
   const showDayComplete = dayCompleteModalVisible && celebrationsIdle && isHomeFocused;
   // Bumped on every open so the screen is mounted fresh — if a previous
   // open never made it onto the screen, Celebrate still opens it.
@@ -487,7 +488,10 @@ export default function MissionsHomeScreen() {
         tutorialCheckedForRef.current = userIdKey;
         return;
       }
-      if (cancelled) return;
+      // Read focus live: a tap on the bell a moment ago may not have
+      // reached useIsFocused yet. Not marked checked, so it runs again
+      // when the hunter is back on Home.
+      if (cancelled || !navigation.isFocused()) return;
       tutorialCheckedForRef.current = userIdKey;
       useTutorialStore.getState().start(userIdKey);
     }, 900);
@@ -495,7 +499,7 @@ export default function MissionsHomeScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tutorialReady, userIdKey]);
+  }, [tutorialReady, userIdKey, navigation]);
 
   useEffect(() => {
     const day = markSeenDayRef.current;

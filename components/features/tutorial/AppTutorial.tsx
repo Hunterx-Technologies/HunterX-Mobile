@@ -18,7 +18,7 @@ import Animated, {
   withTiming,
   type WithTimingConfig,
 } from 'react-native-reanimated';
-import { router } from 'expo-router';
+import { router, useSegments } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
@@ -87,6 +87,11 @@ function TutorialOverlay() {
 
   const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // Every step lives on a tab. If a screen above the tabs is open (a tap on
+  // the bell just as the tour started), the tour's targets are still
+  // mounted underneath and it would spotlight empty spots on that screen.
+  const onTabs = useSegments()[0] === '(tabs)';
+  const leftTabsRef = useRef(false);
 
   // The step on the card and its padded spotlight (null hole = centred card).
   // It lags stepIndex while the next step's target is being found.
@@ -201,10 +206,22 @@ function TutorialOverlay() {
     const s = TUTORIAL_STEPS[stepIndex];
 
     (async () => {
+      // Off the tabs: close the spotlight, go back to them, and run this
+      // step again once there (onTabs re-runs this effect).
+      if (!onTabs) {
+        leftTabsRef.current = true;
+        await closeSpotlight();
+        if (!cancelled) router.dismissTo(ROUTES[screenRef.current]);
+        return;
+      }
+      // Just came back: the tab is settling in, so wait for steady targets.
+      const returned = leftTabsRef.current;
+      leftTabsRef.current = false;
+
       // Move to the step's tab. The spotlight closes first and the tab
       // switches only then, so the new screen comes up fully dimmed instead
       // of showing through the old hole; it opens on the target after.
-      let switched = false;
+      let switched = returned;
       if (s.screen !== 'any' && screenRef.current !== s.screen) {
         await closeSpotlight();
         if (cancelled) return;
@@ -314,9 +331,10 @@ function TutorialOverlay() {
     return () => {
       cancelled = true;
     };
-    // Re-runs per step only; geometry is read fresh inside.
+    // Re-runs per step (and on leaving / returning to the tabs) only;
+    // geometry is read fresh inside.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepIndex]);
+  }, [stepIndex, onTabs]);
 
   // Card placement: under the spotlight if it fits, otherwise above it
   // (pinned by its bottom edge), centred when there's no spotlight.
