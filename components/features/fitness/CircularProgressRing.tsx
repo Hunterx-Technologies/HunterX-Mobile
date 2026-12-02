@@ -32,7 +32,7 @@ export function CircularProgressRing({
       easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== 'web',
     }).start();
-  }, [progress]);
+  }, [progress, animatedProgress]);
 
   const strokeDashoffset = circumference - (circumference * Math.min(Math.max(progress, 0), 100)) / 100;
 

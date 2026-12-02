@@ -96,6 +96,9 @@ export function PushPermissionModal({
         setModalRendered(false);
       });
     }
+  // Runs on open/close only: re-running when modalRendered flips would
+  // restart the open animation. The Animated values never change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   if (!modalRendered && !visible) {

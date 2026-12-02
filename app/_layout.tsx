@@ -74,7 +74,7 @@ function ScrollToTopOnNavigate() {
       if ('scrollRestoration' in window.history) {
         window.history.scrollRestoration = 'manual';
       }
-    } catch (_) {}
+    } catch {}
 
     const resetScroll = () => {
       try {
@@ -94,7 +94,7 @@ function ScrollToTopOnNavigate() {
         scrollableElements.forEach((el) => {
           if (el.scrollTop > 0) el.scrollTop = 0;
         });
-      } catch (_) {}
+      } catch {}
     };
 
     resetScroll();

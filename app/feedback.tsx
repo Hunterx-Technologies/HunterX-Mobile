@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -28,7 +28,6 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { HunterToast, type HunterToastType } from '@/components/common/HunterToast';
 import { Screen } from '@/components/common/Screen';
 import { useAuth } from '@/hooks/useAuth';
-import { Redirect } from 'expo-router';
 import { showGlobalToast } from '@/store/useToastStore';
 import {
   sendFeedback,

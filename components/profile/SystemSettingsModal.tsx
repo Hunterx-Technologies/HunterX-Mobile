@@ -168,6 +168,9 @@ export function SystemSettingsModal({
     return () => {
       isMounted = false;
     };
+  // Fetches each time the modal opens; a new onUnitSystemChange from the
+  // parent must not trigger another fetch.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   // "My Data": where the export goes and whether one was requested lately.

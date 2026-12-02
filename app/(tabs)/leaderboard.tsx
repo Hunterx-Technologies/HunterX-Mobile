@@ -483,8 +483,9 @@ export default function LeaderboardScreen() {
     </View>
   );
 
-  const renderItem: ListRenderItem<ListItem> = useCallback(
-    ({ item }) =>
+  // A new function each render on purpose: the intro cell is rebuilt every
+  // render, and a new renderItem is what makes the list redraw it.
+  const renderItem: ListRenderItem<ListItem> = ({ item }) =>
       item.kind === 'intro' ? (
         listIntro
       ) : (
@@ -501,11 +502,7 @@ export default function LeaderboardScreen() {
             <LeaderboardHunterRow hunter={toHunter(item.entry)} onPress={openHunter} />
           )}
         </View>
-      ),
-    // listIntro is rebuilt each render; only the single intro cell depends on it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [listIntro, measureMeRow, realMeOpacity, openHunter]
-  );
+      );
 
   return (
     <Screen style={styles.screenContainer} edges={[]}>

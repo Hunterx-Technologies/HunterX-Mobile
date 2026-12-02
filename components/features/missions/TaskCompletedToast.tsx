@@ -51,6 +51,9 @@ export function TaskCompletedToast({
       translateY.setValue(-100);
       opacity.setValue(0);
     }
+  // Re-arms only for a new toast. handleDismiss is a new function every
+  // render, so listing it would restart the 3s timer on any re-render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, xp, title]);
 
   const handleDismiss = () => {

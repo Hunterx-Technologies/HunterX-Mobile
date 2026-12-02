@@ -83,7 +83,7 @@ export default function RecoverySentScreen() {
       // Secondary actions
       t(secOp, 1, 350, 450),
     ]).start();
-  }, []);
+  }, [bgOpacity, iconOpacity, iconScale, iconY, headingOp, headingY, descOp, descY, btnOp, btnY, btnScale, secOp, backOp]);
 
   // ── Press helpers ───────────────────────────────────────────────────────
   const pressIn = (val: Animated.Value, toValue = 0.98) =>

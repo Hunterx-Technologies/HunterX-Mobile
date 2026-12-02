@@ -29,7 +29,7 @@ export function Screen({ children, style, edges = DEFAULT_EDGES, ...rest }: Scre
         window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
         if (document.documentElement) document.documentElement.scrollTop = 0;
         if (document.body) document.body.scrollTop = 0;
-      } catch (_) {}
+      } catch {}
     }
   }, []);
 

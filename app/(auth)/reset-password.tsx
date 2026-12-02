@@ -81,7 +81,7 @@ export default function ResetPasswordScreen() {
       t(btnY,    0, 450, 650),
       t(btnScale,1, 450, 650),
     ]).start();
-  }, []);
+  }, [bgOp, backOp, cardOp, cardY, tagOp, tagY, titleOp, titleY, fieldsOp, fieldsY, reqOp, reqY, btnOp, btnY, btnScale]);
 
   const allMet       = meetsPasswordRules(newPassword);
   const passwordsMatch = newPassword === confirmPassword && confirmPassword.length > 0;

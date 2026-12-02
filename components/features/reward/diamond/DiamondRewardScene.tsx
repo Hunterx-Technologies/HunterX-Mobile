@@ -161,6 +161,9 @@ const AnimatedCenter: React.FC<{ scale: number; onAppear?: () => void; children:
       withTiming(2, { duration: 167, easing: Easing.linear })
     );
     float.value = withRepeat(withTiming(1, { duration: 1000, easing: RIVE_EASE }), -1, true);
+  // onAppear fires once, when the diamond first appears; a new callback
+  // from the parent must not fire it again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pop, float]);
 
   const style = useAnimatedStyle(() => {
@@ -245,6 +248,7 @@ const WebScene: React.FC<SceneProps> = ({ scale, ox, oy, w, h, texts, hideDiamon
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     // Loaded lazily so native bundles never touch the DOM renderer.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { drawCommands } = require('./drawCanvas2d') as typeof import('./drawCanvas2d');
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(w * dpr);

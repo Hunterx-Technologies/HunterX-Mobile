@@ -83,7 +83,7 @@ export const HunterXCard: React.FC<HunterXCardProps> = ({
       pulseLoop.stop();
       shimmerLoop.stop();
     };
-  }, [animateGlow]);
+  }, [animateGlow, pulseAnim, shimmerAnim]);
 
   const shimmerTranslateX = shimmerAnim.interpolate({
     inputRange: [0, 1],

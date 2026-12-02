@@ -61,6 +61,9 @@ export function MetricsDashboardView({
   useFocusEffect(
     useCallback(() => {
       syncNow();
+    // connectedProvider isn't read inside, but it's listed on purpose: connecting
+    // or switching provider while this screen is open syncs again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [connectedProvider, syncNow])
   );
 

@@ -71,7 +71,7 @@ export default function VerifyOtpScreen() {
     setTimeout(() => {
       inputRef.current?.focus();
     }, 400);
-  }, []);
+  }, [contentAnim, buttonAnim]);
 
   // Timer tick effect
   useEffect(() => {

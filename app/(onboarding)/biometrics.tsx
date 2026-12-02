@@ -70,7 +70,7 @@ export default function BiometricsScreen() {
   const triggerHaptic = () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) {
+    } catch {
       try {
         Haptics.selectionAsync();
       } catch (inner) {

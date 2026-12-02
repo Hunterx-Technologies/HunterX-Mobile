@@ -69,7 +69,7 @@ export const HunterXEmblem: React.FC<HunterXEmblemProps> = ({
       pulseLoop.stop();
       floatLoop.stop();
     };
-  }, [animated, glow]);
+  }, [animated, glow, pulseAnim, floatAnim]);
 
   return (
     <View style={[styles.container, { width, height }, style]}>
