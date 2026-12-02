@@ -78,16 +78,16 @@ export const tutorialScroll = (screen: TutorialScrollScreen) => ({
  * A scroller for a ScrollView: wire `onScroll`, `onContentSizeChange` and
  * `onLayout` to the returned handlers, and pass `scroller` to setTutorialScroller.
  */
-export function makeTutorialScroller(scrollTo: (y: number) => void) {
+export function makeTutorialScroller(scrollTo: (to: number, from: number) => void) {
   const m = { y: 0, contentH: 0, viewportH: 0 };
   const scroller: TutorialScroller = {
     scrollBy: (dy) => {
       const to = Math.min(Math.max(0, m.contentH - m.viewportH), Math.max(0, m.y + dy));
-      scrollTo(to);
+      if (Math.abs(to - m.y) > 0.5) scrollTo(to, m.y);
       return to - m.y;
     },
     scrollToTop: () => {
-      scrollTo(0);
+      if (m.y > 0.5) scrollTo(0, m.y);
       return -m.y;
     },
   };

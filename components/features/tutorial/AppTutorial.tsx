@@ -18,7 +18,7 @@ import Animated, {
   withTiming,
   type WithTimingConfig,
 } from 'react-native-reanimated';
-import { router } from 'expo-router';
+import { router, useSegments } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
@@ -36,6 +36,7 @@ import {
 import { TUTORIAL_STEPS, type TutorialScreen } from './tutorialSteps';
 import { TutorialScratchDemo } from './TutorialScratchDemo';
 import { TutorialSpotlight } from './TutorialSpotlight';
+import { TOUR_MOVE } from './tutorialMotion';
 
 const ORANGE = '#FE5B01';
 const DIM = 'rgba(3, 3, 5, 0.80)';
@@ -45,7 +46,7 @@ const DEFAULT_RADIUS = 16;
 // Matches the tab bar in app/(tabs)/_layout.tsx (64 + bottom inset).
 const TAB_BAR_HEIGHT = 64;
 // One motion for the spotlight and the card, close to a native scroll's.
-const MOVE = { duration: 380, easing: Easing.bezier(0.22, 1, 0.36, 1) };
+const MOVE = TOUR_MOVE;
 const TEXT_OUT_MS = 110;
 // Changing tab: the spotlight closes this fast before the tab switches, so
 // nothing on the new screen ever shows through the old hole.
@@ -86,6 +87,11 @@ function TutorialOverlay() {
 
   const { width: W, height: H } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // Every step lives on a tab. If a screen above the tabs is open (a tap on
+  // the bell just as the tour started), the tour's targets are still
+  // mounted underneath and it would spotlight empty spots on that screen.
+  const onTabs = useSegments()[0] === '(tabs)';
+  const leftTabsRef = useRef(false);
 
   // The step on the card and its padded spotlight (null hole = centred card).
   // It lags stepIndex while the next step's target is being found.
@@ -98,7 +104,13 @@ function TutorialOverlay() {
 
   const overlay = useSharedValue(0);
   const cardVisible = useSharedValue(0);
-  const cardY = useSharedValue(0);
+  // The card is placed by an anchor line and which part of it sits there
+  // (0 top, 0.5 centre, 1 bottom), with its height known on the UI thread.
+  // A new step's text changing the card's height then keeps it in place
+  // instead of restarting its glide once the new height is measured.
+  const cardAnchor = useSharedValue(0);
+  const cardAlign = useSharedValue(0);
+  const cardH = useSharedValue(240);
   const text = useSharedValue(0);
   const pulse = useSharedValue(0);
   const hx = useSharedValue(W / 2);
@@ -118,6 +130,7 @@ function TutorialOverlay() {
   const pendingRef = useRef<1 | -1 | null>(null);
   const closingRef = useRef(false);
   const cardPlacedRef = useRef(false);
+  const prefetchedRef = useRef(new Set<TutorialScreen>(['home']));
   // The overlay's own top-left in measureInWindow's coordinates. On Android
   // those can leave out the status bar while this overlay starts under it, so
   // targets are placed relative to the overlay, not the window.
@@ -193,10 +206,22 @@ function TutorialOverlay() {
     const s = TUTORIAL_STEPS[stepIndex];
 
     (async () => {
+      // Off the tabs: close the spotlight, go back to them, and run this
+      // step again once there (onTabs re-runs this effect).
+      if (!onTabs) {
+        leftTabsRef.current = true;
+        await closeSpotlight();
+        if (!cancelled) router.dismissTo(ROUTES[screenRef.current]);
+        return;
+      }
+      // Just came back: the tab is settling in, so wait for steady targets.
+      const returned = leftTabsRef.current;
+      leftTabsRef.current = false;
+
       // Move to the step's tab. The spotlight closes first and the tab
       // switches only then, so the new screen comes up fully dimmed instead
       // of showing through the old hole; it opens on the target after.
-      let switched = false;
+      let switched = returned;
       if (s.screen !== 'any' && screenRef.current !== s.screen) {
         await closeSpotlight();
         if (cancelled) return;
@@ -204,6 +229,11 @@ function TutorialOverlay() {
         router.navigate(ROUTES[s.screen]);
         switched = true;
       }
+
+      // The overlay's origin, read before any scroll so the scroll and the
+      // spotlight start on the same frame.
+      const origin = s.target ? await measureOrigin() : { x: 0, y: 0 };
+      if (cancelled) return;
 
       // Tab-bar targets never move, so they're used straight away. Others
       // are checked every frame until the new tab has laid them out (same
@@ -252,8 +282,6 @@ function TutorialOverlay() {
 
       const pad = s.padding ?? DEFAULT_PADDING;
       const radius = s.radius ?? DEFAULT_RADIUS;
-      const origin = rect ? await measureOrigin() : { x: 0, y: 0 };
-      if (cancelled) return;
       const toHole = (r: TutorialRect) => ({
         x: r.x - origin.x - pad,
         y: r.y - origin.y - pad,
@@ -275,6 +303,17 @@ function TutorialOverlay() {
         return;
       }
 
+      // Mount the next step's tab in the background while this card is read,
+      // once this step's motion is done. A tab's first mount is heavy JS; done
+      // on the switch itself it held the screen dimmed for a beat ("stuck").
+      const nextScreen = TUTORIAL_STEPS[stepIndex + 1]?.screen;
+      if (nextScreen && nextScreen !== 'any' && !prefetchedRef.current.has(nextScreen)) {
+        prefetchedRef.current.add(nextScreen);
+        wait(MOVE.duration + 120).then(() => {
+          if (!cancelled && !closingRef.current) router.prefetch(ROUTES[nextScreen]);
+        });
+      }
+
       // After a scroll, check where the target really ended up and nudge.
       if (scrolled && s.target) {
         await wait(MOVE.duration + 40);
@@ -292,24 +331,35 @@ function TutorialOverlay() {
     return () => {
       cancelled = true;
     };
-    // Re-runs per step only; geometry is read fresh inside.
+    // Re-runs per step (and on leaving / returning to the tabs) only;
+    // geometry is read fresh inside.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepIndex]);
+  }, [stepIndex, onTabs]);
 
-  // Card placement: under the spotlight if it fits, otherwise above it.
+  // Card placement: under the spotlight if it fits, otherwise above it
+  // (pinned by its bottom edge), centred when there's no spotlight.
   const hole = shown?.hole ?? null;
   const cardWidth = Math.min(W - 32, 380);
   const cardLeft = (W - cardWidth) / 2;
-  let cardTop: number;
+  let anchor: number;
+  let align: 0 | 0.5 | 1;
   if (!hole) {
-    cardTop = (H - cardHeight) / 2;
+    anchor = H / 2;
+    align = 0.5;
   } else {
     const below = hole.y + hole.height + GAP;
     const bottomLimit = H - insets.bottom - 16;
-    cardTop =
-      below + cardHeight <= bottomLimit
-        ? below
-        : Math.max(insets.top + 16, hole.y - GAP - cardHeight);
+    const above = hole.y - GAP;
+    if (below + cardHeight <= bottomLimit) {
+      anchor = below;
+      align = 0;
+    } else if (above - cardHeight >= insets.top + 16) {
+      anchor = above;
+      align = 1;
+    } else {
+      anchor = insets.top + 16;
+      align = 0;
+    }
   }
 
   // Glide the card to its spot (it appears in place the first time).
@@ -317,12 +367,18 @@ function TutorialOverlay() {
     if (!shown) return;
     if (!cardPlacedRef.current) {
       cardPlacedRef.current = true;
-      cardY.value = cardTop;
+      cardAlign.value = align;
+      cardAnchor.value = anchor;
       cardVisible.value = withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) });
-    } else {
-      cardY.value = withTiming(cardTop, MOVE);
+      return;
     }
-  }, [shown, cardTop, cardY, cardVisible]);
+    if (cardAlign.value !== align) {
+      // Re-anchor where the card is now, so switching edge doesn't jump.
+      cardAnchor.value = cardAnchor.value + (align - cardAlign.value) * cardH.value;
+      cardAlign.value = align;
+    }
+    cardAnchor.value = withTiming(anchor, MOVE);
+  }, [shown, anchor, align, cardAnchor, cardAlign, cardH, cardVisible]);
 
   // New step's text fades in once it's on the card.
   useEffect(() => {
@@ -368,13 +424,17 @@ function TutorialOverlay() {
 
   const onCardLayout = (e: LayoutChangeEvent) => {
     const h = Math.round(e.nativeEvent.layout.height);
+    cardH.value = h;
     if (h !== cardHeight) setCardHeight(h);
   };
 
   const rootStyle = useAnimatedStyle(() => ({ opacity: overlay.value }));
   const cardStyle = useAnimatedStyle(() => ({
     opacity: cardVisible.value,
-    transform: [{ translateY: cardY.value }, { scale: 0.96 + cardVisible.value * 0.04 }],
+    transform: [
+      { translateY: cardAnchor.value - cardAlign.value * cardH.value },
+      { scale: 0.96 + cardVisible.value * 0.04 },
+    ],
   }));
   const textStyle = useAnimatedStyle(() => ({
     opacity: text.value,

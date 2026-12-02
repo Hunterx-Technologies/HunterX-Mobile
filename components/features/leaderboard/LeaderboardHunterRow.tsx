@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useCallback } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useIsFocused } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -19,6 +19,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { fontFamilies } from '@/theme/typography';
+import { useTutorialStore } from '@/store/useTutorialStore';
 
 // Server-side thumbnail (see leaderboard.service.ts) is already a
 // Cloudinary derivative sized for this exact use — rendered as-is, with
@@ -139,41 +140,50 @@ const Top3Card: React.FC<{
 }> = ({ hunter, rank, onPress, formatScore }) => {
   const metal = METALS[rank];
   const reduceMotion = useReducedMotion();
-  // Endless loops only while the Leaderboard is on screen.
-  const isFocused = useIsFocused();
+  // Endless loops only while the Leaderboard is on screen, and not under the
+  // app tour's dim, where they can't be seen but still cost every frame.
+  // useFocusEffect, not useIsFocused: a blurred tab is frozen, so a
+  // useIsFocused re-render never commits there and the loops never stopped.
+  const touring = useTutorialStore((s) => s.active);
   const [cardWidth, setCardWidth] = React.useState(0);
 
   const shine = useSharedValue(0);
   const pulse = useSharedValue(0);
   const float = useSharedValue(0);
 
-  useEffect(() => {
-    if (reduceMotion || !isFocused) return;
-    // 1st, 2nd and 3rd sweep one after another, then all wait for the next round.
-    shine.value = withDelay(
-      400 + (rank - 1) * 450,
-      withRepeat(
-        withSequence(
-          withTiming(1, { duration: 900, easing: Easing.inOut(Easing.cubic) }),
-          withTiming(1, { duration: SHINE_EVERY_MS - 900 }),
-          withTiming(0, { duration: 0 })
-        ),
-        -1,
-        false
-      )
-    );
-    // The coin pulse and crown float are for #1 only; 2nd and 3rd keep the
-    // shine sweep, so 3 always-on loops instead of 9.
-    if (rank === 1) {
-      pulse.value = withRepeat(withTiming(1, { duration: 1600, easing: Easing.inOut(Easing.sin) }), -1, true);
-      float.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }), -1, true);
-    }
-    return () => {
-      cancelAnimation(shine);
-      cancelAnimation(pulse);
-      cancelAnimation(float);
-    };
-  }, [reduceMotion, isFocused, rank, shine, pulse, float]);
+  useFocusEffect(
+    useCallback(() => {
+      if (reduceMotion || touring) return;
+      // 1st, 2nd and 3rd sweep one after another, then all wait for the next round.
+      shine.value = withDelay(
+        400 + (rank - 1) * 450,
+        withRepeat(
+          withSequence(
+            withTiming(1, { duration: 900, easing: Easing.inOut(Easing.cubic) }),
+            withTiming(1, { duration: SHINE_EVERY_MS - 900 }),
+            withTiming(0, { duration: 0 })
+          ),
+          -1,
+          false
+        )
+      );
+      // The coin pulse and crown float are for #1 only; 2nd and 3rd keep the
+      // shine sweep, so 3 always-on loops instead of 9.
+      if (rank === 1) {
+        pulse.value = withRepeat(withTiming(1, { duration: 1600, easing: Easing.inOut(Easing.sin) }), -1, true);
+        float.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }), -1, true);
+      }
+      return () => {
+        cancelAnimation(shine);
+        cancelAnimation(pulse);
+        cancelAnimation(float);
+        // Rest pose, so a sweep stopped halfway doesn't stay on the card.
+        shine.value = 0;
+        pulse.value = 0;
+        float.value = 0;
+      };
+    }, [reduceMotion, touring, rank, shine, pulse, float])
+  );
 
   const shineStyle = useAnimatedStyle(() => ({
     opacity: shine.value > 0 && shine.value < 1 ? 1 : 0,

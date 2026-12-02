@@ -27,6 +27,7 @@ import { GlobalStreakBadge } from '@/components/features/streaks/GlobalStreakBad
 import { GlobalStreakBreak } from '@/components/features/streaks/GlobalStreakBreak';
 import { GlobalReward } from '@/components/features/reward/GlobalReward';
 import { AppTutorial } from '@/components/features/tutorial/AppTutorial';
+import { FpsMeter } from '@/components/common/FpsMeter';
 import { preloadPriorityAssets, preloadRemainingAssets } from '@/services/media/preloadAssets';
 import { getAvatars } from '@/services/api/avatar.service';
 import { captureInstallReferrer } from '@/services/referral/pendingReferral';
@@ -336,6 +337,8 @@ function RootLayout() {
           {!showSplash && <AccountSuspendedNotice />}
           {/* Last, so it sits above everything else, offline notice included. */}
           {!showSplash && <ForceUpdateGate />}
+          {/* Test builds only (EXPO_PUBLIC_FPS_METER=true). */}
+          <FpsMeter />
         </SettingsProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

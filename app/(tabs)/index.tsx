@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { useIsFocused, useScrollToTop } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -58,7 +58,9 @@ import { readTasksTodayCache, writeTasksTodayCache } from '@/services/cache/task
 import { devWarn } from '@/services/health/devLog';
 import type { TasksTodayData } from '@/types/task';
 import { TutorialTarget } from '@/components/features/tutorial/TutorialTarget';
-import { hasSeenTutorial, makeTutorialScroller, setTutorialScroller, useTutorialStore } from '@/store/useTutorialStore';
+import { hasSeenTutorial, useTutorialStore } from '@/store/useTutorialStore';
+import { useTutorialScroll } from '@/components/features/tutorial/useTutorialScroll';
+import { FPS_METER_ENABLED } from '@/components/common/FpsMeter';
 
 function getTodayDateStr(): string {
   const now = new Date();
@@ -125,10 +127,7 @@ export default function MissionsHomeScreen() {
   );
 
   // Lets the app tour bring a section of home into view.
-  const [tourScroll] = useState(() =>
-    makeTutorialScroller((y) => scrollRef.current?.scrollTo({ y, animated: true }))
-  );
-  useEffect(() => setTutorialScroller('home', tourScroll.scroller), [tourScroll]);
+  const { ref: scrollViewRef, tour: tourScroll } = useTutorialScroll('home', scrollRef);
 
   // Lets the streak break card's flame fly into the header pill.
   const streakFlameRef = useRef<View>(null);
@@ -326,6 +325,7 @@ export default function MissionsHomeScreen() {
   // opens the wallet, it waits there and opens once the hunter is back on
   // Home, instead of covering the card they are about to scratch.
   const isHomeFocused = useIsFocused();
+  const navigation = useNavigation();
   const showDayComplete = dayCompleteModalVisible && celebrationsIdle && isHomeFocused;
   // Bumped on every open so the screen is mounted fresh — if a previous
   // open never made it onto the screen, Celebrate still opens it.
@@ -483,11 +483,15 @@ export default function MissionsHomeScreen() {
     if (!tutorialReady || !userIdKey || tutorialCheckedForRef.current === userIdKey) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (await hasSeenTutorial(userIdKey)) {
+      // FPS-meter test builds replay the tour on every cold start.
+      if (!FPS_METER_ENABLED && (await hasSeenTutorial(userIdKey))) {
         tutorialCheckedForRef.current = userIdKey;
         return;
       }
-      if (cancelled) return;
+      // Read focus live: a tap on the bell a moment ago may not have
+      // reached useIsFocused yet. Not marked checked, so it runs again
+      // when the hunter is back on Home.
+      if (cancelled || !navigation.isFocused()) return;
       tutorialCheckedForRef.current = userIdKey;
       useTutorialStore.getState().start(userIdKey);
     }, 900);
@@ -495,7 +499,7 @@ export default function MissionsHomeScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tutorialReady, userIdKey]);
+  }, [tutorialReady, userIdKey, navigation]);
 
   useEffect(() => {
     const day = markSeenDayRef.current;
@@ -736,7 +740,7 @@ export default function MissionsHomeScreen() {
       <ScrollView
         bounces={false}
         overScrollMode="never"
-        ref={scrollRef}
+        ref={scrollViewRef}
         onScroll={(e) => {
           scrollYRef.current = e.nativeEvent.contentOffset.y;
           tourScroll.metrics.y = e.nativeEvent.contentOffset.y;
