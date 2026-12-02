@@ -21,6 +21,7 @@ import { Button } from '@/components/common/Button';
 import { Screen } from '@/components/common/Screen';
 import { GoogleIcon } from '@/components/common/GoogleIcon';
 import { useAuth } from '@/hooks/useAuth';
+import { useOtpClipboardAutofill } from '@/hooks/useOtpClipboardAutofill';
 import { resendOtp, verifyOtp } from '@/services/api/auth.service';
 import { isGoogleSignInCancelled, signInWithGoogle } from '@/services/auth/googleAuth';
 import {
@@ -41,6 +42,10 @@ import { PasswordStrengthMeter, meetsPasswordRules } from '@/components/common/P
 import { API_ERROR, PENDING_RESTORE_MESSAGE, getApiErrorCode } from '@/services/api/errors';
 import { emailError, isValidEmail } from '@/utils/validation';
 import { noSpaces } from '@/utils/textInput';
+
+// Matches the server: one code a minute per email, each good for 10 minutes.
+const OTP_RESEND_SECONDS = 60;
+const OTP_VALID_MS = 10 * 60 * 1000;
 
 export default function SignupScreen() {
   const insets = useSafeAreaInsets();
@@ -68,6 +73,10 @@ export default function SignupScreen() {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [isOtpSlotFocused, setIsOtpSlotFocused] = useState(false);
   const otpInputRef = useRef<TextInput>(null);
+  // The last code sent: closing the popup keeps it, so VERIFY on the same
+  // email reopens the popup instead of asking for another (the server
+  // refuses a new one for a minute and the old one is good for ten).
+  const otpSentRef = useRef<{ email: string; at: number } | null>(null);
 
   const isEmailVerified = !!verifiedEmail && verifiedEmail === email.trim();
 
@@ -105,10 +114,11 @@ export default function SignupScreen() {
     ]).start();
   }, [titleAnim, formAnim]);
 
-  // Modal OTP countdown timer effect
+  // Resend countdown. Keeps running with the popup closed, so reopening
+  // it shows the real time left.
   useEffect(() => {
     let interval: any;
-    if (isOtpModalOpen && otpTimer > 0) {
+    if (otpTimer > 0) {
       interval = setInterval(() => {
         setOtpTimer((prev) => prev - 1);
       }, 1000);
@@ -116,7 +126,7 @@ export default function SignupScreen() {
       setOtpCanResend(true);
     }
     return () => clearInterval(interval);
-  }, [isOtpModalOpen, otpTimer]);
+  }, [otpTimer]);
 
   // Real-time password matching validation
   useEffect(() => {
@@ -156,33 +166,52 @@ export default function SignupScreen() {
       return;
     }
     setError(null);
-    setSendingOtp(true);
-    try {
-      await resendOtp(cleanEmail);
-      // Open OTP popup modal directly over signup screen
-      setOtpCode('');
+    const openOtpModal = () => {
       setOtpError(null);
-      setOtpTimer(60);
-      setOtpCanResend(false);
       setIsOtpModalOpen(true);
       setTimeout(() => {
         otpInputRef.current?.focus();
       }, 300);
+    };
+    // A code for this email is already out and still valid: reopen it.
+    const sent = otpSentRef.current;
+    if (sent && sent.email === cleanEmail && Date.now() - sent.at < OTP_VALID_MS) {
+      openOtpModal();
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      await resendOtp(cleanEmail);
+      otpSentRef.current = { email: cleanEmail, at: Date.now() };
+      setOtpCode('');
+      setOtpTimer(OTP_RESEND_SECONDS);
+      setOtpCanResend(false);
+      openOtpModal();
     } catch (err) {
       if (redirectIfPendingDeletion(err)) return;
+      // Sent a moment ago (e.g. before the screen reloaded): that code is
+      // still in their inbox, so let them type it.
+      if (getApiErrorCode(err) === API_ERROR.OTP_COOLDOWN) {
+        otpSentRef.current = { email: cleanEmail, at: Date.now() };
+        setOtpCode('');
+        setOtpTimer(OTP_RESEND_SECONDS);
+        setOtpCanResend(false);
+        openOtpModal();
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Failed to send verification code');
     } finally {
       setSendingOtp(false);
     }
   };
 
-  const handleVerifyOtpCode = async () => {
-    if (otpCode.length < 6) return;
+  const verifyOtpValue = async (value: string) => {
+    if (value.length < 6) return;
     setOtpError(null);
     setOtpLoading(true);
     const cleanEmail = email.trim();
     try {
-      await verifyOtp(cleanEmail, otpCode);
+      await verifyOtp(cleanEmail, value);
       setVerifiedEmail(cleanEmail);
       setIsOtpModalOpen(false); // Close modal popup
       setOtpCode('');
@@ -195,13 +224,24 @@ export default function SignupScreen() {
     }
   };
 
+  const handleVerifyOtpCode = () => verifyOtpValue(otpCode);
+
+  // Android: a code copied from the email (Gmail's "Copy code") fills in and
+  // verifies when the user switches back.
+  useOtpClipboardAutofill(isOtpModalOpen && !otpLoading, 6, (pasted) => {
+    setOtpCode(pasted);
+    Keyboard.dismiss();
+    verifyOtpValue(pasted);
+  });
+
   const handleResendOtpInModal = async () => {
     if (!otpCanResend) return;
     setOtpError(null);
     setOtpCanResend(false);
-    setOtpTimer(60);
+    setOtpTimer(OTP_RESEND_SECONDS);
     try {
       await resendOtp(email.trim());
+      otpSentRef.current = { email: email.trim(), at: Date.now() };
     } catch (err) {
       setOtpError(err instanceof Error ? err.message : 'Failed to resend code');
     }

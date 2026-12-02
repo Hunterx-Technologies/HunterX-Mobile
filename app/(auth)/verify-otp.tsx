@@ -23,6 +23,7 @@ import { colors } from '@/theme/colors';
 import { fontFamilies } from '@/theme/typography';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useScrollToTopOnFocus } from '@/hooks/useScrollToTopOnFocus';
+import { useOtpClipboardAutofill } from '@/hooks/useOtpClipboardAutofill';
 
 const OTP_LENGTH = 6;
 const easeOutCubic = Easing.out(Easing.cubic);
@@ -97,13 +98,13 @@ export default function VerifyOtpScreen() {
     ],
   });
 
-  const handleVerify = async () => {
-    if (code.length < OTP_LENGTH) return;
+  const verifyCode = async (value: string) => {
+    if (value.length < OTP_LENGTH) return;
     setError(null);
     setLoading(true);
 
     try {
-      await verifyOtp(email || '', code);
+      await verifyOtp(email || '', value);
       if (email) {
         setVerifiedEmail(email);
       }
@@ -120,6 +121,16 @@ export default function VerifyOtpScreen() {
       setLoading(false);
     }
   };
+
+  const handleVerify = () => verifyCode(code);
+
+  // Android: a code copied from the email (Gmail's "Copy code") fills in and
+  // verifies when the user switches back.
+  useOtpClipboardAutofill(!loading, OTP_LENGTH, (pasted) => {
+    setCode(pasted);
+    Keyboard.dismiss();
+    verifyCode(pasted);
+  });
 
   const handleResend = async () => {
     if (!canResend) return;

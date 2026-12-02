@@ -13,6 +13,8 @@ export const API_ERROR = {
   SOCIAL_ACCOUNT: 'SOCIAL_ACCOUNT',
   /** Banned by an admin: any request or sign-in. error.reason holds the admin's reason. */
   ACCOUNT_SUSPENDED: 'ACCOUNT_SUSPENDED',
+  /** Asked for another email code within a minute of the last one. */
+  OTP_COOLDOWN: 'OTP_COOLDOWN',
 } as const;
 
 /** Where a suspended hunter can appeal. */
